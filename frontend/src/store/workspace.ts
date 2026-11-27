@@ -1004,7 +1004,13 @@ export const useWorkspace = create<WorkspaceState>()(
       // The test window is transient for a sharper reason: it names a stretch
       // of wall-clock history, and one restored from last week would quietly
       // narrow a run to a period the user is no longer looking at.
+      //
+      // The run on screen is *not* transient, though the trade picked within
+      // it is: a reload, a second tab or an hour's absence read "No results
+      // yet" with the runs still saved on the server (BUG-013). If the server
+      // has since lost it, `useForgetMissingRun` lets it go on the next load.
       partialize: (state) => ({
+        activeBacktestId: state.activeBacktestId,
         primarySymbol: state.primarySymbol,
         compareSymbols: state.compareSymbols,
         interval: state.interval,

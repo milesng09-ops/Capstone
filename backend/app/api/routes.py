@@ -385,17 +385,25 @@ async def start_backtest_job(
     return _job_out(jobs.start(request, caller, service, _translate_backtest_error))
 
 
-@api_router.get("/backtests/jobs/current", response_model=BacktestJobResponse, tags=["backtesting"])
+@api_router.get(
+    "/backtests/jobs/current",
+    response_model=BacktestJobResponse | None,
+    tags=["backtesting"],
+)
 async def current_backtest_job(
     jobs: Annotated[BacktestJobs, Depends(backtest_jobs)],
     caller: Annotated[str, Depends(session_id)],
-) -> BacktestJobResponse:
-    """This tab's running job, else its latest one -- how a refreshed page finds its run."""
+) -> BacktestJobResponse | None:
+    """This tab's running job, else its latest one -- how a refreshed page finds its run.
+
+    ``null`` when this tab has started none. That is the ordinary answer to a
+    question the page asks on every load, not a missing resource: as a 404 it
+    was printed to the browser console as a red error each time, whatever the
+    client then did with it.
+    """
 
     job = jobs.current(caller)
-    if job is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No backtest has been started in this tab.")
-    return _job_out(job)
+    return None if job is None else _job_out(job)
 
 
 @api_router.get("/backtests/jobs/{job_id}", response_model=BacktestJobResponse, tags=["backtesting"])
@@ -474,7 +482,9 @@ async def cache_status() -> CacheStatsResponse:
     return CacheStatsResponse(
         total_candles=sum(item["candles"] for item in stats),
         per_symbol=[CacheSymbolStat(**item) for item in stats],
-        database_path=settings.resolved_database_url,
+        # The kind of database and its name -- not the URL, which carries a
+        # local path and, for a server database, its password.
+        database_path=settings.database_label,
         last_fetch_ms=fetched,
     )
 

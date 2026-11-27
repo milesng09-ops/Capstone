@@ -1,6 +1,8 @@
 import { Component, type ReactNode } from 'react'
+import { TriangleAlert } from 'lucide-react'
 import { reportError, useErrorLog } from '@/lib/errorLog'
 import { Button } from '@/components/ui/primitives'
+import { cn } from '@/utils/cn'
 
 export class WorkspaceErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
@@ -57,9 +59,31 @@ export function ErrorLog() {
   </aside>
 }
 
-export function ErrorLogButton() {
+/**
+ * One line, always. In the status bar this button shrank with the bar and
+ * wrapped -- "Error log" over "(0)" at 1440 with the second line cut, "Error"
+ * over "log" over "(0)" at 768 and 390 with the first and last cut -- so it
+ * does not shrink, and on a phone it is an alert icon and the count, which
+ * takes about half the room and keeps the word for the accessible name.
+ */
+export function ErrorLogButton({ className }: { className?: string }) {
   const { entries, open, setOpen } = useErrorLog()
-  return <Button size="sm" variant="toolbar" onClick={() => setOpen(!open)} aria-expanded={open}>Error log ({entries.length})</Button>
+  const label = `Error log (${entries.length})`
+  return (
+    <Button
+      size="sm"
+      variant="toolbar"
+      onClick={() => setOpen(!open)}
+      aria-expanded={open}
+      aria-label={label}
+      title={label}
+      className={cn('shrink-0 whitespace-nowrap max-sm:px-2', className)}
+    >
+      <TriangleAlert size={12} aria-hidden="true" className="sm:hidden" />
+      <span className="sm:hidden">{entries.length}</span>
+      <span className="max-sm:hidden">{label}</span>
+    </Button>
+  )
 }
 
 /** "just now", "3 min ago": an old error should look old. */

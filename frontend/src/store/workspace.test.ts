@@ -1152,3 +1152,45 @@ describe('typing into a note', () => {
     expect(textOf('n')).toBe('Bias')
   })
 })
+
+describe('the run on screen, across a reload (BUG-013)', () => {
+  async function reload(state: object, version = 5) {
+    localStorage.setItem('mrl.workspace', JSON.stringify({ state, version }))
+    await useWorkspace.persist.rehydrate()
+    return useWorkspace.getState()
+  }
+
+  afterEach(() => {
+    localStorage.removeItem('mrl.workspace')
+    useWorkspace.setState(useWorkspace.getInitialState(), true)
+  })
+
+  it('is written to storage when a run is opened', () => {
+    // Held in memory only, a new tab or a reload read "No results yet" with
+    // saved runs on the server and, below 1024px, nothing to open them with.
+    useWorkspace.getState().setActiveBacktestId('run-9')
+
+    const saved = JSON.parse(localStorage.getItem('mrl.workspace') ?? '{}')
+    expect(saved.state.activeBacktestId).toBe('run-9')
+  })
+
+  it('comes back after a reload', async () => {
+    const state = await reload({ activeBacktestId: 'run-9' })
+
+    expect(state.activeBacktestId).toBe('run-9')
+  })
+
+  it('is empty for a workspace saved before the run was kept', async () => {
+    const state = await reload({ interval: '1h' }, 4)
+
+    expect(state.activeBacktestId).toBeNull()
+  })
+
+  it('does not carry a selected trade across, since a trade id belongs to one visit', async () => {
+    useWorkspace.getState().setActiveBacktestId('run-9')
+    useWorkspace.getState().selectTrade('trade-1')
+
+    const saved = JSON.parse(localStorage.getItem('mrl.workspace') ?? '{}')
+    expect(saved.state.selectedTradeId).toBeUndefined()
+  })
+})

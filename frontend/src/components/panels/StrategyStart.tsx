@@ -15,7 +15,7 @@
  */
 
 import { useState } from 'react'
-import { Sparkles, Wand2 } from 'lucide-react'
+import { FileText, ListChecks } from 'lucide-react'
 
 import { Button, Disclosure } from '@/components/ui/primitives'
 import { applyPreset, STRATEGY_PRESETS, type StrategyPreset } from '@/lib/presets'
@@ -77,7 +77,7 @@ export function StrategyStart() {
               )}
             >
               <div className="flex items-center gap-1.5">
-                <Sparkles size={11} className="shrink-0 text-muted-foreground" />
+                <ListChecks size={11} className="shrink-0 text-muted-foreground" />
                 <span className="text-xs font-semibold">{preset.name}</span>
               </div>
               <p className="pt-0.5 text-2xs leading-snug text-muted-foreground">
@@ -88,7 +88,7 @@ export function StrategyStart() {
         </div>
 
         {chosen && (
-          <p className="rounded border-l-2 border-primary/50 bg-[hsl(var(--panel-raised))] px-2 py-1.5 text-2xs leading-relaxed text-muted-foreground">
+          <p className="rounded border border-border bg-[hsl(var(--panel-raised))] px-2 py-1.5 text-2xs leading-relaxed text-muted-foreground">
             {chosen.rationale}
           </p>
         )}
@@ -105,7 +105,7 @@ export function StrategyStart() {
           />
           <div className="flex items-center gap-1.5">
             <Button size="sm" variant="secondary" onClick={readDescription} disabled={!text.trim()}>
-              <Wand2 size={12} className="mr-1" />
+              <FileText size={12} className="mr-1" />
               Read it
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setText(EXAMPLE)}>
@@ -162,7 +162,7 @@ function Account({ read }: { read: Interpretation }) {
       )}
 
       {read.unread.length > 0 && (
-        <div className="rounded border-l-2 border-[hsl(var(--warning,38_92%_50%))] bg-[hsl(var(--panel-raised))] px-2 py-1.5">
+        <div className="rounded border border-amber-500/40 bg-[hsl(var(--panel-raised))] px-2 py-1.5">
           <div className="label-caps pb-0.5">Not understood</div>
           {read.unread.map((clause, index) => (
             <p key={index} className="text-2xs leading-snug text-muted-foreground">

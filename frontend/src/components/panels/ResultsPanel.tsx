@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react'
 import { Info, TriangleAlert } from 'lucide-react'
 
+import { RunPicker } from '@/components/layout/RunPicker'
 import { EquityCurve } from '@/components/panels/EquityCurve'
 import { TradeEvidence } from '@/components/panels/TradeEvidence'
 import { GxtTradeEvidence } from '@/components/panels/GxtTradeEvidence'
@@ -62,10 +63,23 @@ export function ResultsPanel() {
 
   if (!activeId) {
     return (
-      <EmptyState
-        title="No results yet"
-        description="Select a setup on the chart, set the stop and target, then run the backtest. The win rate and every simulated trade will appear here."
-      />
+      <div className="flex h-full min-h-0 flex-col overflow-y-auto">
+        {/*
+          The way to a saved run, for the widths where the top bar has no room
+          for its own picker (below 1024px). With runs saved on the server this
+          said "No results yet" and offered nothing to open them with
+          (BUG-013). Gone, bar and all, while nothing is saved.
+        */}
+        <div className="flex shrink-0 items-center border-b border-border py-1.5 pl-3 pr-9 empty:hidden lg:hidden">
+          <RunPicker className="flex lg:hidden" />
+        </div>
+        {/* `shrink-0`: in a short pane the bar and the text scroll together rather than the text being cut. */}
+        <EmptyState
+          className="h-auto flex-1 shrink-0"
+          title="No results yet"
+          description="Select a setup on the chart, set the stop and target, then run the backtest. The win rate and every simulated trade will appear here."
+        />
+      </div>
     )
   }
 
@@ -106,7 +120,10 @@ export function ResultsPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border py-1.5 pl-3 pr-9">
-        <span className="label-caps">Results</span>
+        {/* The panel's heading is the h2 in the workspace; this one is for the eye. */}
+        <span className="label-caps" aria-hidden="true">
+          Results
+        </span>
         {summary.gxt && <Badge tone="warn">GXT research · experimental</Badge>}
         {summary.gxt?.cached_only && <Badge tone="warn" title="Massive quota reached. Scanned cached Massive CME Group candles only; history may be incomplete.">Cached CME data only</Badge>}
         <Badge tone="accent">{result.primary_symbol}</Badge>
@@ -114,6 +131,7 @@ export function ResultsPanel() {
         <span className="numeric text-2xs text-muted-foreground">
           {formatDateTime(result.created_at)}
         </span>
+        <RunPicker className="flex lg:hidden" />
         {result.provider === 'demo' && (
           <Badge tone="warn" title="Synthetic data. These results describe generated prices.">
             demo data
@@ -229,16 +247,21 @@ function Headline({ summary }: { summary: NonNullable<BacktestResult['summary']>
         value={formatInteger(summary.trades_executed)}
         hint={matchesHint(summary)}
       />
+      {/*
+        A run that took no trades has no return and no expectancy, only the
+        zeros the backend stores for it -- and "0.00%" in a tile reads as a
+        measured result (V4-07, 26 Nov bug hunt). A dash says there is none.
+      */}
       <Metric
         label="Net return"
-        value={formatPercent(summary.net_return)}
-        tone={directionClass(summary.net_return)}
+        value={hasTrades ? formatPercent(summary.net_return) : '--'}
+        tone={hasTrades ? directionClass(summary.net_return) : undefined}
         hint="Every trade's return after fees and slippage, compounded"
       />
       <Metric
         label="Expectancy"
-        value={formatPercent(summary.expectancy)}
-        tone={directionClass(summary.expectancy)}
+        value={hasTrades ? formatPercent(summary.expectancy) : '--'}
+        tone={hasTrades ? directionClass(summary.expectancy) : undefined}
         hint="Average return per trade"
       />
       <Metric
@@ -250,10 +273,11 @@ function Headline({ summary }: { summary: NonNullable<BacktestResult['summary']>
             : 'Gross winnings divided by gross losses. Above 1 is profitable.'
         }
       />
+      {/* Red only for a fall that happened: a drawdown of nothing is not a loss. */}
       <Metric
         label="Max drawdown"
-        value={formatPercent(-Math.abs(summary.maximum_drawdown), 2, false)}
-        tone="text-bear"
+        value={hasTrades ? formatPercent(-Math.abs(summary.maximum_drawdown), 2, false) : '--'}
+        tone={hasTrades && summary.maximum_drawdown > 0 ? 'text-bear' : undefined}
         hint="Largest peak-to-trough fall in the equity curve"
       />
       <Metric
@@ -498,6 +522,7 @@ function MatchesList({ result }: { result: BacktestResult }) {
 }
 
 function Notes({ summary }: { summary: NonNullable<BacktestResult['summary']> }) {
+  const traded = summary.trades_executed > 0
   return (
     <div className="h-full space-y-3 overflow-auto pr-1">
       <Section title="How the trades were modelled" items={summary.assumptions} />
@@ -515,20 +540,35 @@ function Notes({ summary }: { summary: NonNullable<BacktestResult['summary']> })
         </p>
       )}
 
+      {/* The same dash as the headline tiles, for the same reason (V4-07): nothing was traded. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Metric label="Average winner" value={formatPercent(summary.average_winner)} tone="text-bull" />
-        <Metric label="Average loser" value={formatPercent(summary.average_loser)} tone="text-bear" />
-        <Metric label="Median return" value={formatPercent(summary.median_return)} />
+        <Metric
+          label="Average winner"
+          value={traded ? formatPercent(summary.average_winner) : '--'}
+          tone={traded ? 'text-bull' : undefined}
+        />
+        <Metric
+          label="Average loser"
+          value={traded ? formatPercent(summary.average_loser) : '--'}
+          tone={traded ? 'text-bear' : undefined}
+        />
+        <Metric label="Median return" value={traded ? formatPercent(summary.median_return) : '--'} />
         <Metric
           label="Average hold"
-          value={`${formatNumber(summary.average_holding_bars, 1)} bars`}
+          value={traded ? `${formatNumber(summary.average_holding_bars, 1)} bars` : '--'}
         />
-        <Metric label="Best streak" value={`${summary.longest_winning_streak} wins`} />
-        <Metric label="Worst streak" value={`${summary.longest_losing_streak} losses`} />
-        <Metric label="Timeouts" value={formatInteger(summary.timeouts)} />
+        <Metric
+          label="Best streak"
+          value={traded ? `${summary.longest_winning_streak} wins` : '--'}
+        />
+        <Metric
+          label="Worst streak"
+          value={traded ? `${summary.longest_losing_streak} losses` : '--'}
+        />
+        <Metric label="Timeouts" value={traded ? formatInteger(summary.timeouts) : '--'} />
         <Metric
           label="Gross return"
-          value={formatPercent(summary.gross_return)}
+          value={traded ? formatPercent(summary.gross_return) : '--'}
           hint="Compounded the same way as net return, before fees"
         />
       </div>

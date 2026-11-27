@@ -131,123 +131,133 @@ export function ToolRail({ footer }: { footer?: ReactNode }) {
   return (
     <nav
       aria-label="Drawing tools"
-      className="panel flex w-10 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-border py-1.5"
+      className="panel flex w-10 shrink-0 flex-col items-center border-r border-border"
     >
-      {TOOL_GROUPS.map((group, index) => (
-        <Fragment key={group[0]}>
-          {index > 0 && <RailDivider />}
-          {group.map((mode) => {
-            const Icon = TOOL_ICONS[mode]
-            return (
-              <Button
-                key={mode}
-                size="icon"
-                variant="toolbar"
-                data-active={tool === mode}
-                onClick={() => setTool(mode)}
-                title={`${TOOL_LABELS[mode]} - ${TOOL_HINTS[mode]}`}
-                aria-label={TOOL_LABELS[mode]}
-                aria-pressed={tool === mode}
-              >
-                <Icon size={15} />
-              </Button>
-            )
-          })}
-        </Fragment>
-      ))}
-
-      <RailDivider />
-
       {/*
-        "The screen is a bit small." Both panels already closed one at a time;
-        this closes them together and gives them back, without asking anyone
-        to remember what had been open.
-      */}
-      <Button
-        size="icon"
-        variant="toolbar"
-        data-active={focusMode}
-        onClick={toggleFocusMode}
-        title={focusMode ? 'Show the panels again (F or Esc)' : 'Just the charts (F)'}
-        aria-label="Focus on the charts"
-        aria-pressed={focusMode}
-      >
-        {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-      </Button>
+       * The tools are the part that scrolls. `[&>*]:shrink-0` is what lets it:
+       * the rail holds more than a short window fits, and without it flex
+       * squeezed the buttons to 19px tall instead of leaving the overflow to
+       * the scrollbar (V4-05, 26 Nov bug hunt).
+       */}
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto py-1.5 [&>*]:shrink-0">
+        {TOOL_GROUPS.map((group, index) => (
+          <Fragment key={group[0]}>
+            {index > 0 && <RailDivider />}
+            {group.map((mode) => {
+              const Icon = TOOL_ICONS[mode]
+              return (
+                <Button
+                  key={mode}
+                  size="icon"
+                  variant="toolbar"
+                  data-active={tool === mode}
+                  onClick={() => setTool(mode)}
+                  title={`${TOOL_LABELS[mode]} - ${TOOL_HINTS[mode]}`}
+                  aria-label={TOOL_LABELS[mode]}
+                  aria-pressed={tool === mode}
+                >
+                  <Icon size={15} />
+                </Button>
+              )
+            })}
+          </Fragment>
+        ))}
 
-      <ChartSettingsMenu />
+        <RailDivider />
 
-      <ColorPicker value={drawingColor} onChange={setDrawingColor} />
+        {/*
+          "The screen is a bit small." Both panels already closed one at a time;
+          this closes them together and gives them back, without asking anyone
+          to remember what had been open.
+        */}
+        <Button
+          size="icon"
+          variant="toolbar"
+          data-active={focusMode}
+          onClick={toggleFocusMode}
+          title={focusMode ? 'Show the panels again (F or Esc)' : 'Just the charts (F)'}
+          aria-label="Focus on the charts"
+          aria-pressed={focusMode}
+        >
+          {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        </Button>
 
-      {/*
-        The magnet every charting platform means by the word: drawing points
-        land on a bar's open, high, low or close instead of wherever the
-        pointer happened to be. Marking "this low took that low" is an exact
-        claim about exact numbers, and without it the only way to make the
-        endpoint land on the low is to zoom until one pixel is one tick.
-      */}
-      <Button
-        size="icon"
-        variant="toolbar"
-        data-active={magnet}
-        onClick={toggleMagnet}
-        title="Magnet — snap drawing points to a candle's open, high, low or close"
-        aria-label="Magnet"
-        aria-pressed={magnet}
-      >
-        <Magnet size={15} />
-      </Button>
+        <ChartSettingsMenu />
 
-      {/*
-        A *different* snap, and deliberately a different control: this one
-        reaches only the swing points the chart is drawing, so with them
-        hidden -- which is the default -- it has nothing to act on. Left merely
-        lit it was a switch that visibly did nothing; disabled and explained,
-        it says what to turn on to make it work.
-      */}
-      <Button
-        size="icon"
-        variant="toolbar"
-        data-active={snapToSwings && showSwings}
-        disabled={!showSwings}
-        onClick={() => setSnapToSwings(!snapToSwings)}
-        title={
-          showSwings
-            ? 'Snap drawings to nearby swing points'
-            : 'Snapping needs the swing points on screen — turn them on under Analysis'
-        }
-        aria-label="Snap to swing points"
-        aria-pressed={snapToSwings && showSwings}
-      >
-        <Waypoints size={15} />
-      </Button>
+        <ColorPicker value={drawingColor} onChange={setDrawingColor} />
 
-      <RailDivider />
+        {/*
+          The magnet every charting platform means by the word: drawing points
+          land on a bar's open, high, low or close instead of wherever the
+          pointer happened to be. Marking "this low took that low" is an exact
+          claim about exact numbers, and without it the only way to make the
+          endpoint land on the low is to zoom until one pixel is one tick.
+        */}
+        <Button
+          size="icon"
+          variant="toolbar"
+          data-active={magnet}
+          onClick={toggleMagnet}
+          title="Magnet — snap drawing points to a candle's open, high, low or close"
+          aria-label="Magnet"
+          aria-pressed={magnet}
+        >
+          <Magnet size={15} />
+        </Button>
 
-      <Button
-        size="icon"
-        variant="toolbar"
-        onClick={() => clearDrawings(charted)}
-        disabled={drawingCount === 0}
-        title="Remove every drawing on the charts on screen (undo brings them back)"
-        aria-label="Clear drawings"
-      >
-        <Trash2 size={15} />
-      </Button>
+        {/*
+          A *different* snap, and deliberately a different control: this one
+          reaches only the swing points the chart is drawing, so with them
+          hidden -- which is the default -- it has nothing to act on. Left merely
+          lit it was a switch that visibly did nothing; disabled and explained,
+          it says what to turn on to make it work.
+        */}
+        <Button
+          size="icon"
+          variant="toolbar"
+          data-active={snapToSwings && showSwings}
+          disabled={!showSwings}
+          onClick={() => setSnapToSwings(!snapToSwings)}
+          title={
+            showSwings
+              ? 'Snap drawings to nearby swing points'
+              : 'Snapping needs the swing points on screen — turn them on under Analysis'
+          }
+          aria-label="Snap to swing points"
+          aria-pressed={snapToSwings && showSwings}
+        >
+          <Waypoints size={15} />
+        </Button>
 
-      <HistoryButtons />
+        <RailDivider />
+
+        <Button
+          size="icon"
+          variant="toolbar"
+          onClick={() => clearDrawings(charted)}
+          disabled={drawingCount === 0}
+          title="Remove every drawing on the charts on screen (undo brings them back)"
+          aria-label="Clear drawings"
+        >
+          <Trash2 size={15} />
+        </Button>
+
+        <HistoryButtons />
+      </div>
 
       {/*
        * On a phone this rail is the only one, so it also carries the way into
-       * the side panels. They go at the bottom, behind a divider: the tools
-       * above are what the rail is *for*, and pushing them down to make room
-       * for navigation would cost the drawing buttons their muscle memory.
+       * the side panels -- and they are the rail's, not the scroll's. They sat
+       * at the end of the scrolling column, and with 34px touch buttons that
+       * column was 1,019px tall: the Strategy and Analysis tabs, the way to the
+       * run button, were below the fold of an 844px screen at the end of a rail
+       * that shows no sign it scrolls (BUG-012, 26 Nov bug hunt). Pinned under
+       * the tools, they are always where they were put.
        */}
       {footer && (
-        <>
-          <RailDivider />
+        <div className="flex w-full shrink-0 flex-col items-center gap-1 border-t border-border py-1.5">
           {footer}
-        </>
+        </div>
       )}
     </nav>
   )

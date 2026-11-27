@@ -97,3 +97,37 @@ describe('the saved runs', () => {
     expect(new Set(runs).size).toBe(2)
   })
 })
+
+describe('the saved runs, 26 Nov bug hunt', () => {
+  it('names a run that made no trades as such, not as a 0% win rate (V4-07)', async () => {
+    // The backend stores a win rate of 0 for an empty run, and the picker
+    // printed it: "0% . Long . 1% to 2R", the label of a run that lost every
+    // trade when it had taken none.
+    vi.spyOn(api, 'listBacktests').mockResolvedValue([
+      { ...RUN, id: 'empty', trades_executed: 0, win_rate: 0, net_return: 0 },
+    ])
+    renderBar()
+    const picker = await screen.findByRole('combobox', { name: /run/i })
+    await screen.findAllByRole('option', { name: /default rules/ })
+
+    const labels = within(picker)
+      .getAllByRole('option')
+      .filter((option) => option.getAttribute('value'))
+      .map((option) => option.textContent ?? '')
+    expect(labels).toHaveLength(1)
+    expect(labels[0]).toMatch(/no trades/i)
+    expect(labels[0]).not.toMatch(/(^|\s)0%/)
+  })
+
+  it('still leads a run that did trade with its win rate (V4-07)', async () => {
+    renderBar()
+    const picker = await screen.findByRole('combobox', { name: /run/i })
+    await screen.findAllByRole('option', { name: /default rules/ })
+
+    const labels = within(picker)
+      .getAllByRole('option')
+      .filter((option) => option.getAttribute('value'))
+      .map((option) => option.textContent ?? '')
+    expect(labels[0]).toMatch(/^42% /)
+  })
+})

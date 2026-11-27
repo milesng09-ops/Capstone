@@ -106,7 +106,14 @@ export function barsResponse(symbol: string, interval: string, lastClose?: numbe
  * fails loudly as a 500 with its own path in the body, rather than hanging
  * until the test times out and reports nothing useful.
  */
-export async function stubApi(page: Page): Promise<void> {
+export interface StubOptions {
+  /** Saved runs, as `GET /api/backtests` lists them. Empty unless a test saves some. */
+  runs?: unknown[]
+  /** Full results by id, as `GET /api/backtests/<id>` answers them. */
+  results?: Record<string, unknown>
+}
+
+export async function stubApi(page: Page, options: StubOptions = {}): Promise<void> {
   await page.route('**/api/**', async (route: Route) => {
     const url = new URL(route.request().url())
     const path = url.pathname
@@ -180,7 +187,12 @@ export async function stubApi(page: Page): Promise<void> {
       })
     }
 
-    if (path === '/api/backtests') return json({ backtests: [] })
+    if (path === '/api/backtests') return json({ backtests: options.runs ?? [] })
+    // "No backtest has been started in this tab": answered as the server now
+    // answers it, 200 with nothing in it, rather than as a 404.
+    if (path === '/api/backtests/jobs/current') return json(null)
+    const saved = path.match(/^\/api\/backtests\/([^/]+)$/)
+    if (saved && options.results?.[saved[1]]) return json(options.results[saved[1]])
     if (path === '/api/intervals') return json({ intervals: [] })
     if (path === '/api/cache') {
       return json({ total_candles: 0, per_symbol: [], database_path: ':memory:', last_fetch_ms: null })
@@ -200,8 +212,8 @@ export async function stubApi(page: Page): Promise<void> {
  * The workspace persists to localStorage, so without this a run would inherit
  * whatever the last one drew -- and the drawing assertions count shapes.
  */
-export async function openWorkspace(page: Page): Promise<void> {
-  await stubApi(page)
+export async function openWorkspace(page: Page, options: StubOptions = {}): Promise<void> {
+  await stubApi(page, options)
   await page.addInitScript(() => window.localStorage.removeItem('mrl.workspace'))
   await page.goto('/')
   // The overlay only mounts once the chart is ready and has candles, so every

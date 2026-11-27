@@ -10,13 +10,14 @@
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ResultsPanel } from '@/components/panels/ResultsPanel'
+import { api } from '@/services/api'
 import { useWorkspace } from '@/store/workspace'
-import type { BacktestResult, BacktestSummary } from '@/types/backtest'
+import type { BacktestListItem, BacktestResult, BacktestSummary } from '@/types/backtest'
 
 const useBacktestResult = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/useBacktest', async (importOriginal) => ({
@@ -103,6 +104,9 @@ function show(summary: BacktestSummary) {
 beforeEach(() => {
   useBacktestResult.mockReset()
   useWorkspace.getState().setActiveBacktestId('bt-1')
+  // The panel carries the saved-run picker below 1024px, which asks the server
+  // for the list; none of these cases is about it, so it is kept off the network.
+  vi.spyOn(api, 'listBacktests').mockResolvedValue([])
 })
 
 it('does not present an empty run as a zero percent win rate', () => {
@@ -311,5 +315,124 @@ describe('when the similarity weights were fitted', () => {
   it('reports the margin with the uncertainty it carries', () => {
     show({ ...SUMMARY, learned_weights: fit })
     expect(screen.getByText(/give or take/)).toBeInTheDocument()
+  })
+})
+
+describe('a run with no trades, 26 Nov bug hunt (V4-07)', () => {
+  const EMPTY = {
+    ...SUMMARY,
+    trades_executed: 0,
+    wins: 0,
+    losses: 0,
+    win_rate: 0,
+    gross_return: 0,
+    net_return: 0,
+    expectancy: 0,
+    maximum_drawdown: 0,
+    profit_factor: null,
+  } as unknown as BacktestSummary
+
+  it('shows a dash, not 0.00%, for every figure it has no basis for', () => {
+    show(EMPTY)
+    for (const label of ['Net return', 'Expectancy', 'Max drawdown']) {
+      const tile = screen.getByText(label).parentElement as HTMLElement
+      expect(tile, label).toHaveTextContent('--')
+      expect(tile, label).not.toHaveTextContent('0.00%')
+    }
+  })
+
+  it('does not paint an empty run drawdown red, but still paints a real one', () => {
+    show(EMPTY)
+    const empty = screen.getByText('Max drawdown').nextElementSibling as HTMLElement
+    expect(empty.className).not.toContain('text-bear')
+    cleanup()
+
+    show(SUMMARY)
+    const real = screen.getByText('Max drawdown').nextElementSibling as HTMLElement
+    expect(real.className).toContain('text-bear')
+  })
+
+  it('puts a dash on the Notes figures too, where nothing was traded', () => {
+    show(EMPTY)
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
+
+    for (const label of ['Average winner', 'Average loser', 'Median return', 'Gross return']) {
+      const tile = screen.getByText(label).parentElement as HTMLElement
+      expect(tile, label).toHaveTextContent('--')
+      expect(tile, label).not.toHaveTextContent('0.00%')
+    }
+    expect(screen.getByText('Best streak').parentElement).toHaveTextContent('--')
+  })
+
+  it('still prints the Notes figures of a run that did trade', () => {
+    show(SUMMARY)
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }))
+
+    expect(screen.getByText('Average winner').parentElement).toHaveTextContent('+0.90%')
+    expect(screen.getByText('Best streak').parentElement).toHaveTextContent('2 wins')
+  })
+
+  it('does not paint a drawdown of exactly zero red even when trades were taken', () => {
+    show({ ...SUMMARY, maximum_drawdown: 0 })
+    const value = screen.getByText('Max drawdown').nextElementSibling as HTMLElement
+    expect(value.className).not.toContain('text-bear')
+  })
+})
+
+describe('the saved runs, from the results panel (BUG-013)', () => {
+  const RUN: BacktestListItem = {
+    id: 'run-1',
+    created_at: 1_789_000_000_000,
+    primary_symbol: 'NQ',
+    interval: '1h',
+    status: 'complete',
+    selection_start: 1_788_000_000_000,
+    selection_end: 1_788_010_000_000,
+    label: 'default rules',
+    trades_executed: 12,
+    win_rate: 41.6,
+    net_return: 1.2,
+  }
+
+  beforeEach(() => {
+    vi.spyOn(api, 'listBacktests').mockResolvedValue([RUN])
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('offers them from the empty state, where the top bar hides them below 1024px', async () => {
+    useWorkspace.getState().setActiveBacktestId(null)
+    show(SUMMARY)
+
+    // The top bar's own picker is `hidden lg:flex`; this one is the way in
+    // for every width that one is hidden at, so it must hand over exactly there.
+    const picker = await screen.findByRole('combobox', { name: /run/i })
+    expect(picker.closest('label')?.className).toMatch(/(^|\s)lg:hidden(\s|$)/)
+
+    fireEvent.change(picker, { target: { value: 'run-1' } })
+    expect(useWorkspace.getState().activeBacktestId).toBe('run-1')
+  })
+
+  it('offers them from the header of a run on screen, so another can be opened', async () => {
+    vi.spyOn(api, 'listBacktests').mockResolvedValue([{ ...RUN, id: 'bt-1' }, { ...RUN, id: 'run-2' }])
+    show(SUMMARY)
+
+    const picker = await screen.findByRole('combobox', { name: /run/i })
+    expect(picker.closest('label')?.className).toMatch(/(^|\s)lg:hidden(\s|$)/)
+    await screen.findAllByRole('option', { name: /default rules/ })
+    expect(picker).toHaveValue('bt-1')
+
+    fireEvent.change(picker, { target: { value: 'run-2' } })
+    expect(useWorkspace.getState().activeBacktestId).toBe('run-2')
+  })
+
+  it('offers nothing when nothing is saved', async () => {
+    vi.spyOn(api, 'listBacktests').mockResolvedValue([])
+    useWorkspace.getState().setActiveBacktestId(null)
+    show(SUMMARY)
+
+    expect(await screen.findByText('No results yet')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /run/i })).toBeNull()
   })
 })

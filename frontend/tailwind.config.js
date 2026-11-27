@@ -49,6 +49,19 @@ export default {
         panel: 'hsl(var(--panel))',
         'panel-raised': 'hsl(var(--panel-raised))',
       },
+      /*
+       * Type gets its own reds and blues. The colour that is right for a
+       * candle or a tinted fill is not always right for 11px of text on top of
+       * it: `text-bear` on the panel was 4.31:1 and the "Primary" badge 3.5:1.
+       * Fills, borders and the chart keep reading --bear and --primary.
+       */
+      textColor: {
+        bear: 'hsl(var(--bear-text))',
+        primary: {
+          DEFAULT: 'hsl(var(--primary-text))',
+          foreground: 'hsl(var(--primary-foreground))',
+        },
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',

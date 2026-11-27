@@ -34,7 +34,11 @@ import { StrategyPanel } from '@/components/panels/StrategyPanel'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { Button } from '@/components/ui/primitives'
 import { CRAMPED_QUERY, NARROW_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
-import { useBacktestResult, useResumeBacktestJob } from '@/hooks/useBacktest'
+import {
+  useBacktestResult,
+  useForgetMissingRun,
+  useResumeBacktestJob,
+} from '@/hooks/useBacktest'
 import { useWorkspace, type SidePanel } from '@/store/workspace'
 import { directionClass, formatInteger, formatNumber, formatPercent } from '@/utils/format'
 import { cn } from '@/utils/cn'
@@ -57,6 +61,8 @@ const SIDEBAR_TABS: { value: SidePanel; label: string; icon: LucideIcon; hint: s
 export function Workspace() {
   // A run still going on the server after a refresh is followed again.
   useResumeBacktestJob()
+  // And the run that was on screen is kept, unless the server has lost it.
+  useForgetMissingRun()
   // Held in the store rather than in component state so that a workspace
   // trimmed down to the candles is still trimmed down after a reload. Closing
   // a panel you do not want, every session, is not a preference the app
@@ -164,6 +170,12 @@ export function Workspace() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background">
+      {/*
+        The page had no headings at all, so nothing to jump to with a screen
+        reader (V4-10, 26 Nov bug hunt). One h1 for the app, which the top bar
+        shows only from 1024px and so cannot be it; an h2 for each panel.
+      */}
+      <h1 className="sr-only">Market Replay Lab</h1>
       <TopBar />
       {/*
         Directly under the top bar, above the candles: it qualifies what is
@@ -210,6 +222,9 @@ export function Workspace() {
                   className="panel relative min-h-0"
                   style={{ flex: `${1 - chartRatio} 1 0%` }}
                 >
+                  {/* Always present, empty state and run alike: the panel's own
+                      "Results" label is a visual one and is hidden from readers. */}
+                  <h2 className="sr-only">Results</h2>
                   <Button
                     size="icon"
                     variant="ghost"
@@ -260,9 +275,9 @@ export function Workspace() {
                   pressed.
                 */}
                 <div className="flex h-7 shrink-0 items-center justify-between border-b border-border pl-3 pr-1.5">
-                  <span className="label-caps">
+                  <h2 className="label-caps">
                     {tab === 'analysis' ? 'Analysis' : 'Strategy'}
-                  </span>
+                  </h2>
                   <Button
                     size="icon"
                     variant="ghost"
@@ -299,9 +314,9 @@ export function Workspace() {
             aria-label={sheetTab === 'analysis' ? 'Analysis' : 'Strategy'}
           >
             <div className="flex h-7 shrink-0 items-center justify-between border-b border-border px-2">
-              <span className="label-caps">
+              <h2 className="label-caps">
                 {sheetTab === 'analysis' ? 'Analysis' : 'Strategy'}
-              </span>
+              </h2>
               <Button
                 size="icon"
                 variant="ghost"
@@ -378,11 +393,15 @@ function CollapsedResults({ onOpen }: { onOpen: () => void }) {
           <span className="numeric text-2xs text-muted-foreground">
             {formatInteger(summary.wins)}W / {formatInteger(summary.losses)}L
           </span>
+          {/* A run with no trades has no return: a dash, not a measured 0.00%. */}
           <span
-            className={cn('numeric text-2xs', directionClass(summary.net_return))}
+            className={cn(
+              'numeric text-2xs',
+              summary.trades_executed > 0 ? directionClass(summary.net_return) : 'text-muted-foreground',
+            )}
             title="Every trade's return after fees and slippage, compounded"
           >
-            {formatPercent(summary.net_return)}
+            {summary.trades_executed > 0 ? formatPercent(summary.net_return) : '--'}
           </span>
         </>
       )}

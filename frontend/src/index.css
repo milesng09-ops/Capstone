@@ -28,8 +28,13 @@
     --popover: 225 22% 12%;
     --popover-foreground: 213 27% 92%;
 
-    --primary: 223 92% 59%;
+    /* One step darker than the blue it used to be (59%), so that white on a
+       primary button reaches 4.5:1 -- it was 4.49. */
+    --primary: 223 92% 58%;
     --primary-foreground: 0 0% 100%;
+    /* The same hue as type. The button blue drew the "Primary" badge, 11px on
+       its own 15% tint, at 3.5:1. */
+    --primary-text: 223 92% 72%;
 
     --secondary: 225 18% 18%;
     --secondary-foreground: 213 25% 88%;
@@ -53,6 +58,9 @@
 
     --bull: 152 48% 48%;
     --bear: 358 62% 57%;
+    /* For type only. --bear is the candle and the badge fill and stays as it
+       was; as 11px text on the panel it was 4.31:1. */
+    --bear-text: 358 62% 64%;
 
     --radius: 0.25rem;
   }
@@ -72,6 +80,7 @@
 
     --primary: 223 85% 50%;
     --primary-foreground: 0 0% 100%;
+    --primary-text: 223 85% 50%;
 
     --secondary: 214 25% 92%;
     --secondary-foreground: 222 35% 20%;
@@ -91,6 +100,7 @@
 
     --bull: 152 52% 36%;
     --bear: 358 60% 48%;
+    --bear-text: 358 60% 46%;
   }
 
   * {
@@ -152,6 +162,19 @@
   .chart-legend {
     @apply text-2xs leading-tight;
     text-shadow: 0 1px 3px hsl(var(--panel) / 0.95);
+  }
+
+  /*
+   * The TradingView mark the chart pins to its bottom-left corner. In a pane
+   * under ~120px tall -- the second of two stacked charts on a phone held
+   * sideways -- the plot is shorter than the mark and the legend put together,
+   * so the mark sat on the symbol (V4-04, 26 Nov bug hunt). There it moves to
+   * the other end of the plot, beside the price scale: still on the chart,
+   * still a link, and nowhere near the legend.
+   */
+  .panel[data-short] #tv-attr-logo {
+    left: auto;
+    right: 78px;
   }
 
   /* Drag-to-select overlay on the Lightweight Charts fallback. */

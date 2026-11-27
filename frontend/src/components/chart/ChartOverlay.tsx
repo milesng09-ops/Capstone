@@ -241,6 +241,12 @@ interface Props {
    * legend ends.
    */
   chipTop?: number
+  /**
+   * The corner the legend covers, as `right` and `bottom` from the pane's
+   * top-left. A trade label that would be painted under it is left out, like
+   * one that would land on another label.
+   */
+  legendClear?: { right: number; bottom: number }
   onCreateDrawing: (drawing: DrawingDraft) => void
   onUpdateDrawing: (id: string, drawing: Drawing) => void
   onSelectDrawing: (id: string | null) => void
@@ -336,6 +342,7 @@ export function ChartOverlay({
   rangesReady = true,
   precision = 2,
   chipTop = 6,
+  legendClear,
   onCreateDrawing,
   onUpdateDrawing,
   onSelectDrawing,
@@ -725,9 +732,14 @@ export function ChartOverlay({
         ctx.restore()
       }
     }
+    // The legend is the first thing a label can land on.
+    const paintedLabels: LabelRect[] = legendClear
+      ? [{ left: 0, top: 0, right: legendClear.right, bottom: legendClear.bottom }]
+      : []
     for (const box of boxes) {
       const item = paintPosition(ctx, box, xOfDrawing, yOf, palette, {
         label: strategyLabel,
+        labels: paintedLabels,
         selected: box.id === selectedTradeId,
         // With one trade picked, the rest step back rather than disappear:
         // where this trade sits among the others is part of reading it.
@@ -833,6 +845,7 @@ export function ChartOverlay({
     gxtEvidence,
     candles,
     chipTop,
+    legendClear,
     drawingColor,
     drawingWidth,
     drawings,
@@ -1659,6 +1672,10 @@ export function ChartOverlay({
   return (
     <canvas
       ref={canvasRef}
+      // A drawing layer, with nothing a screen reader could read off it: the
+      // pane around it carries the text (what is charted, the last price, where
+      // the trades are listed), and the shapes are the user's own marks.
+      aria-hidden="true"
       // `h-full w-full` rather than `inset-0` alone. A canvas is a *replaced*
       // element, so with `width: auto` it keeps its intrinsic 300x150 and the
       // `right`/`bottom` offsets are dropped instead of stretching it (CSS 2.1
@@ -1901,6 +1918,18 @@ interface PositionStyle {
   label?: string
   selected: boolean
   dimmed: boolean
+  /**
+   * The rectangles of the labels painted so far in this frame. A label that
+   * would land on one of them is left out; the selected trade's never is.
+   */
+  labels?: LabelRect[]
+}
+
+interface LabelRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
 }
 
 /**
@@ -1917,7 +1946,7 @@ function paintPosition(
   xOf: XConverter,
   yOf: YConverter,
   palette: ChartPalette,
-  { selected, dimmed, label: strategyLabel }: PositionStyle,
+  { selected, dimmed, label: strategyLabel, labels }: PositionStyle,
 ): ProjectedPosition | null {
   const x1 = xOf(box.from)
   const x2 = xOf(box.to)
@@ -1982,7 +2011,29 @@ function paintPosition(
       : '9px ui-monospace, monospace'
     ctx.textBaseline = 'bottom'
     ctx.fillStyle = palette.text
-    ctx.fillText(label, left, Math.min(rewardTop, riskTop) - 3)
+    // Each label is painted at its own box's corner, and on a chart with many
+    // trades neighbours print over each other ("#21 Long +0.49%" over "#23
+    // Long +0.52%") until neither can be read (BUG-015, 26 Nov bug hunt). One
+    // that would land on a label already painted is left out -- picking its
+    // trade puts the whole text back, since the selected one is never skipped.
+    const baseline = Math.min(rewardTop, riskTop) - 3
+    const rect: LabelRect = {
+      left,
+      right: left + ctx.measureText(label).width,
+      top: baseline - (selected ? 10 : 9),
+      bottom: baseline,
+    }
+    const collides = labels?.some(
+      (other) =>
+        rect.left < other.right &&
+        rect.right > other.left &&
+        rect.top < other.bottom &&
+        rect.bottom > other.top,
+    )
+    if (selected || !collides) {
+      ctx.fillText(label, left, baseline)
+      labels?.push(rect)
+    }
   }
 
   ctx.restore()

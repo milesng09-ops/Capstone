@@ -222,6 +222,15 @@ describe('a backtest run as a background job', () => {
     await expect(api.followBacktestJob('job-1', undefined, 0)).rejects.toThrow('Cannot reach')
   })
 
+  it('reads a 200 with no job as "nothing to resume" (V4-06)', async () => {
+    // The server now answers 200 with null instead of a 404, which the
+    // browser printed to the console as a red error on every page load.
+    useErrorLog.getState().clear()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(null)))
+    expect(await api.currentBacktestJob()).toBeNull()
+    expect(useErrorLog.getState().entries).toHaveLength(0)
+  })
+
   it('treats "no job in this tab" as an answer, not an error to log', async () => {
     useErrorLog.getState().clear()
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ detail: 'No backtest has been started in this tab.' }, 404)))

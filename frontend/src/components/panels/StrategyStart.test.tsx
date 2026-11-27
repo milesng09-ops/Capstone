@@ -147,3 +147,42 @@ describe('StrategyStart', () => {
     expect(screen.getByText(/^These set nothing/).className).toContain('text-muted-foreground')
   })
 })
+
+describe('StrategyStart, 26 Nov bug hunt', () => {
+  beforeEach(() => {
+    useWorkspace.setState({
+      rules: DEFAULT_TRADE_RULES,
+      search: DEFAULT_SEARCH_CONFIG,
+      detectors: DEFAULT_DETECTOR_FILTERS,
+    })
+  })
+
+  it('draws no sparkle or magic-wand icon on a preset or on "Read it" (BUG-011)', () => {
+    // The two icons the house slop list rates as the loudest "an AI made this"
+    // tell. The presets are a plain list of arrangements; nothing about them
+    // is magic, and the button reads a phrase against a grammar.
+    open()
+
+    const icons = [...document.querySelectorAll('svg')].map((svg) => svg.getAttribute('class') ?? '')
+    expect(icons.filter((name) => /lucide-(sparkle|wand|stars)/.test(name))).toEqual([])
+    // Still an icon on each preset row: the neutral replacement, not a gap.
+    const presetRow = screen.getByRole('button', { name: /Gap continuation/ })
+    expect(presetRow.querySelector('svg')).not.toBeNull()
+  })
+
+  it('sets the preset rationale apart without a coloured side stripe (BUG-018)', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: /Volatility scalp/ }))
+
+    const rationale = screen.getByText(/volatility the market actually has/)
+    expect(rationale.className).not.toMatch(/(^|\s)border-l/)
+  })
+
+  it('sets the "Not understood" note apart without a coloured side stripe (BUG-018)', () => {
+    open()
+    describeAs('long, but only when the VIX is under 20')
+
+    const note = screen.getByText('Not understood').parentElement as HTMLElement
+    expect(note.className).not.toMatch(/(^|\s)border-l/)
+  })
+})

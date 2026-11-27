@@ -13,6 +13,7 @@ import { Floating } from '@/components/ui/Floating'
 import { Badge, Button, Spinner } from '@/components/ui/primitives'
 import { useBacktestResult } from '@/hooks/useBacktest'
 import { useChartRange } from '@/hooks/useChartRange'
+import { chartSummary } from '@/lib/chartSummary'
 import { CHIP_HEIGHT_PX, type Footprint } from '@/lib/drawings'
 import { tradeChartRange } from '@/lib/tradeRange'
 import { newId } from '@/lib/id'
@@ -48,6 +49,16 @@ import {
   formatPercent,
   formatPrice,
 } from '@/utils/format'
+
+/**
+ * Below either of these a pane has no room for the O/H/L/C line under the
+ * symbol. Narrower than this the line ran to 370px in a 320px window, under
+ * the price scale; shorter, at 844x390, it met the TradingView logo that the
+ * chart pins to the bottom-left corner. The price, the change and the badges
+ * stay, wrapping rather than running off the pane (V4-04, 26 Nov bug hunt).
+ */
+const COMPACT_PANE_WIDTH_PX = 400
+const COMPACT_PANE_HEIGHT_PX = 120
 
 /** Fetching something not yet on screen -- not a refresh of what already is. */
 function loading(query: { isFetching: boolean; isPlaceholderData: boolean; data?: unknown }) {
@@ -203,6 +214,26 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
    * legend wraps onto more lines in a narrow pane. Its right edge is kept
    * too, for the drawing toolbar to stay off it.
    */
+  const paneRef = useRef<HTMLDivElement | null>(null)
+  const [paneSize, setPaneSize] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const pane = paneRef.current
+    if (!pane) return
+    const measure = () =>
+      setPaneSize((current) =>
+        current.width === pane.clientWidth && current.height === pane.clientHeight
+          ? current
+          : { width: pane.clientWidth, height: pane.clientHeight },
+      )
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [])
+  // A pane that has not been measured yet is not a small one.
+  const short = paneSize.width > 0 && paneSize.height < COMPACT_PANE_HEIGHT_PX
+  const compact = short || (paneSize.width > 0 && paneSize.width < COMPACT_PANE_WIDTH_PX)
+
   const legendRef = useRef<HTMLDivElement | null>(null)
   const [legendBox, setLegendBox] = useState({ right: 0, bottom: 0 })
   useEffect(() => {
@@ -241,6 +272,20 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
   const last = candles.at(-1)
   const change = useMemo(() => sessionChange(candles, interval), [candles, interval])
 
+  // What a screen reader is told about this pane: the canvases carry no text.
+  const description = useMemo(
+    () =>
+      chartSummary({
+        symbol,
+        intervalLabel: INTERVAL_LABELS[interval],
+        candles,
+        precision,
+        change,
+        tradeCount: symbolTrades.length,
+      }),
+    [symbol, interval, candles, precision, change, symbolTrades.length],
+  )
+
   const readout = hovered ?? last
   // Before a response arrives we genuinely do not know where the bars came
   // from, so the badge must say so rather than assert a clean cache hit.
@@ -248,6 +293,12 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
 
   return (
     <div
+      ref={paneRef}
+      role="group"
+      aria-label={description}
+      // Read by index.css, which moves the TradingView mark out of a short
+      // pane's top-left corner, where the legend is.
+      data-short={short || undefined}
       className={cn(
         'panel relative min-h-0 overflow-hidden',
         // The primary chart is the one selections and backtests run against,
@@ -269,9 +320,9 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
        */}
       <div
         ref={legendRef}
-        className="chart-legend pointer-events-none absolute left-2 top-1.5 z-20 flex flex-col gap-0.5"
+        className="chart-legend pointer-events-none absolute left-2 top-1.5 z-20 flex max-w-[calc(100%-5rem)] flex-col gap-0.5"
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <span className="text-xs font-semibold tracking-tight">{symbol}</span>
           {intervalLinked ? (
             <span className="text-muted-foreground">{INTERVAL_LABELS[interval]}</span>
@@ -347,7 +398,10 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
           <Button
             size="icon"
             variant="ghost"
-            className="pointer-events-auto h-5 w-5"
+            // `-my-1.5`: on a touch screen the button is stretched to 32px, which
+            // made this whole row 32px tall and pushed the symbol down onto the
+            // TradingView logo in a short pane. The tap area stays; the row does not grow.
+            className="pointer-events-auto -my-1.5 h-5 w-5"
             onClick={resetView}
             title="Reset the chart: fit every candle and re-enable price autoscaling (R)"
             aria-label={`Reset the ${symbol} chart`}
@@ -356,8 +410,8 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
           </Button>
         </div>
 
-        {readout && (
-          <div className="flex gap-2.5">
+        {readout && !compact && (
+          <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
             {(
               [
                 ['O', readout.open],
@@ -417,6 +471,7 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
           rangesReady={(barsQuery.data?.interval ?? interval) === interval}
           precision={precision}
           chipTop={legendBox.bottom + 6}
+          legendClear={legendBox}
           onCreateDrawing={handleCreate}
           onUpdateDrawing={updateDrawing}
           onSelectDrawing={selectDrawing}

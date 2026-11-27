@@ -16,8 +16,11 @@ httpx>=0.27.2
 python-dateutil>=2.9.0
 tzdata>=2024.1
 
-# Optional provider dependency. The application degrades to demo data if it is
-# missing, so installation failures here are not fatal.
+# Optional provider dependency: Yahoo Finance, which is what the app uses when
+# there is no Massive key. If it is missing the Yahoo link is skipped (the app
+# then needs a Massive key, or DATA_PROVIDER=demo for the bundled demo data --
+# demo data is never an automatic fallback), so installation failures here are
+# not fatal.
 yfinance>=0.2.44
 
 # Testing

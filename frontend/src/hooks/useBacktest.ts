@@ -313,6 +313,38 @@ export function useBacktestHistory() {
   })
 }
 
+/**
+ * Let go of a remembered run that the server no longer has.
+ *
+ * The run on screen is kept across a reload, so a database that was cleared in
+ * between would leave a results panel saying "that backtest could not be
+ * loaded" with nothing to explain it. Once the list of saved runs has loaded,
+ * a remembered run that is not in it is dropped.
+ *
+ * Only what the tab held *when it opened* can have outlived its run, and it is
+ * checked once: a run that has just finished is opened before the list
+ * refetches, and dropping it for not being listed yet would take it away the
+ * moment it appeared.
+ */
+export function useForgetMissingRun() {
+  const history = useBacktestHistory()
+  const remembered = useRef(useWorkspace.getState().activeBacktestId)
+  const checked = useRef(false)
+
+  useEffect(() => {
+    if (checked.current || !history.data) return
+    checked.current = true
+    const id = remembered.current
+    if (
+      id &&
+      useWorkspace.getState().activeBacktestId === id &&
+      !history.data.some((run) => run.id === id)
+    ) {
+      useWorkspace.getState().setActiveBacktestId(null)
+    }
+  }, [history.data])
+}
+
 export function useBacktestResult(id: string | null) {
   return useQuery({
     queryKey: ['backtest', id],

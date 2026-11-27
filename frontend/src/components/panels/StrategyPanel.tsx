@@ -14,7 +14,7 @@
  * longer between the user and the run button.
  */
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useIsMutating } from '@tanstack/react-query'
 import { BoxSelect, CalendarRange, Play, RotateCcw, X } from 'lucide-react'
 
@@ -56,9 +56,10 @@ import {
   INTERVAL_LABELS,
   MAX_RANGE_DAYS,
   validBiasInterval,
+  type Candle,
   type Interval,
 } from '@/types/market'
-import { indexOfBar } from '@/lib/chart'
+import { indexOfBar, nearestBarTime } from '@/lib/chart'
 import {
   formatCurrency,
   formatDate,
@@ -69,6 +70,9 @@ import {
 } from '@/utils/format'
 
 const DAY_MS = 86_400_000
+
+/** The least a setup can be: fewer candles than this describe no pattern. */
+const MIN_SETUP_CANDLES = 5
 
 const DIRECTIONS: { value: Direction; label: string }[] = [
   { value: 'long', label: 'Long' },
@@ -214,7 +218,12 @@ function PatternStrategyPanel() {
   const running = useIsMutating({ mutationKey: RUN_BACKTEST_MUTATION_KEY }) > 0
   const runError = useWorkspace((state) => state.runError)
 
-  const tooShort = Boolean(summary && summary.bars < 5)
+  // How far back a run with no window drawn searches, and how much of that
+  // the chart has loaded.
+  const lookbackDays = effectiveLookbackDays(search.lookbackDays, interval)
+  const loadedDays = Math.round((range.to - range.from) / DAY_MS)
+
+  const tooShort = Boolean(summary && summary.bars < MIN_SETUP_CANDLES)
   const windowTooSmall = windowBars != null && windowBars < 20
   const canRun = Boolean(selection && summary && !tooShort && !running)
 
@@ -323,6 +332,18 @@ function PatternStrategyPanel() {
             )}
           </div>
         )}
+
+        <SetupByNumber
+          candles={candles}
+          onSet={(start, end) =>
+            setSelection({
+              symbol: primary,
+              start_time: start,
+              end_time: end,
+              source_interval: interval,
+            })
+          }
+        />
       </Disclosure>
 
       {/* ---- where to test ---- */}
@@ -362,9 +383,17 @@ function PatternStrategyPanel() {
           </div>
         ) : (
           <p className="text-2xs leading-relaxed text-muted-foreground">
-            Searching the last {effectiveLookbackDays(search.lookbackDays, interval)} days of
-            the loaded history.
-            {effectiveLookbackDays(search.lookbackDays, interval) < search.lookbackDays &&
+            {/*
+              "Of the loaded history" is only true while the lookback fits inside
+              the chart. A run searches back from the end of the chart by the days
+              asked for, whatever is loaded: 365 against 180 loaded searched a
+              year, and 17 of its 25 trades were dated before the chart's first
+              candle (BUG-016, 26 Nov bug hunt).
+            */}
+            {lookbackDays > loadedDays
+              ? `Searching the last ${lookbackDays} days back from the end of the chart. The chart has ${loadedDays} loaded; the run reads the rest itself.`
+              : `Searching the last ${lookbackDays} days of the loaded history.`}
+            {lookbackDays < search.lookbackDays &&
               ` ${INTERVAL_LABELS[interval]} charts hold ${MAX_RANGE_DAYS[interval]} days, so that is as far back as a run looks.`}{' '}
             Drag a window on the chart to test one stretch instead.
           </p>
@@ -381,6 +410,11 @@ function PatternStrategyPanel() {
             {testWindow ? 'Redraw the window' : 'Pick a window on the chart'}
           </Button>
         </div>
+
+        <WindowByNumber
+          candles={candles}
+          onSet={(start, end) => setTestWindow({ start_time: start, end_time: end })}
+        />
 
         {!testWindow && (
           <NumberField
@@ -937,6 +971,117 @@ function Readout({ label, value }: { label: string; value: string }) {
       <span className="text-muted-foreground">{label}</span>
       <span className="numeric">{value}</span>
     </div>
+  )
+}
+
+/**
+ * The setup, marked by number instead of by dragging across the canvas.
+ *
+ * Only a drag set a setup, and the keys the chart handles are Escape and
+ * undo, redo, delete and `r`: a keyboard user stayed at "Select a setup to
+ * enable the run" with no way to leave it (V4-03, 26 Nov bug hunt). This sets
+ * exactly what the drag sets -- real candles of the loaded chart, at the
+ * chart's own bar size -- from a count of candles and how far back from the
+ * latest one they end.
+ */
+function SetupByNumber({
+  candles,
+  onSet,
+}: {
+  candles: Candle[]
+  onSet: (start: number, end: number) => void
+}) {
+  const [count, setCount] = useState(20)
+  const [back, setBack] = useState(0)
+
+  const fits = count >= MIN_SETUP_CANDLES && back >= 0 && count + back <= candles.length
+  const apply = () => {
+    if (!fits) return
+    const end = candles.length - 1 - back
+    onSet(candles[end - count + 1].time, candles[end].time)
+  }
+
+  return (
+    <Disclosure label="Setup by number" divided={false}>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField
+          label="Candles"
+          hint="How many candles the setup covers. At least 5."
+          value={count}
+          min={MIN_SETUP_CANDLES}
+          integer
+          onChange={setCount}
+        />
+        <NumberField
+          label="Candles back"
+          hint="How many candles before the latest one the setup ends. 0 ends on the latest candle."
+          value={back}
+          min={0}
+          integer
+          onChange={setBack}
+        />
+      </div>
+      <Button size="sm" variant="secondary" className="w-full" disabled={!fits} onClick={apply}>
+        Use these candles
+      </Button>
+    </Disclosure>
+  )
+}
+
+/**
+ * The test window, set by number: how many days, ending how many days before
+ * the latest candle. Snapped to real candles, as the drag is.
+ */
+function WindowByNumber({
+  candles,
+  onSet,
+}: {
+  candles: Candle[]
+  onSet: (start: number, end: number) => void
+}) {
+  const [days, setDays] = useState(30)
+  const [back, setBack] = useState(0)
+
+  const bounds = useMemo(() => {
+    const last = candles.at(-1)?.time
+    if (last == null || days < 1 || back < 0) return null
+    const end = nearestBarTime(candles, last - back * DAY_MS)
+    const start = nearestBarTime(candles, last - (back + days) * DAY_MS)
+    return start != null && end != null && start < end ? { start, end } : null
+  }, [candles, days, back])
+
+  return (
+    <Disclosure label="Window by number" divided={false}>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField
+          label="Days"
+          hint="How many days the window covers."
+          value={days}
+          min={1}
+          max={730}
+          integer
+          onChange={setDays}
+        />
+        <NumberField
+          label="Days back"
+          hint="How many days before the latest candle the window ends. 0 ends on the latest candle."
+          value={back}
+          min={0}
+          max={730}
+          integer
+          onChange={setBack}
+        />
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="w-full"
+        disabled={!bounds}
+        onClick={() => bounds && onSet(bounds.start, bounds.end)}
+      >
+        Use this window
+      </Button>
+    </Disclosure>
   )
 }
 

@@ -141,10 +141,29 @@ def test_a_failed_job_carries_the_message_the_old_response_had(client, wired, er
     assert "boom" not in finished["error"]
 
 
-def test_no_job_yet_is_a_404_not_an_error(client, wired):  # noqa: F811
+def test_no_job_yet_is_an_answer_with_no_job_in_it_not_a_404(client, wired):  # noqa: F811
+    # This pinned a 404, which was the bug (V4-06, 26 Nov bug hunt): the page
+    # asks on every load whether a run is still going, a fresh tab always gets
+    # "no", and the browser printed that 404 to the console as a red error each
+    # time -- however quietly the client then read it. "No job" is the ordinary
+    # answer to the question, so it is 200 with nothing in it.
     wired(SlowService())
     response = client.get("/api/backtests/jobs/current", headers={"X-Session-Id": "fresh-tab"})
-    assert response.status_code == 404
+    assert response.status_code == 200
+    assert response.json() is None
+
+
+def test_a_job_is_still_reported_once_there_is_one(client, wired):  # noqa: F811
+    service = SlowService()
+    wired(service)
+    headers = {"X-Session-Id": "tab-with-a-job"}
+    job_id = client.post("/api/backtests/jobs", json=BODY, headers=headers).json()["id"]
+
+    current = client.get("/api/backtests/jobs/current", headers=headers)
+    assert current.status_code == 200
+    assert current.json()["id"] == job_id
+    _release(client, service)
+    _wait_until_finished(client, job_id, headers)
 
 
 def test_reports_outside_a_job_go_nowhere():

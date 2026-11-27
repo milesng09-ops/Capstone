@@ -1565,3 +1565,107 @@ describe('staying on screen', () => {
     input.remove()
   })
 })
+
+describe('trade labels, 26 Nov bug hunt (BUG-015)', () => {
+  /** A long taken at `at`, its label painted at its box's top-left corner. */
+  function trade(id: string, number: number, at: number, net = 0.5): Trade {
+    return {
+      id,
+      trade_number: number,
+      pattern_match_id: `m-${number}`,
+      symbol: 'NQ',
+      direction: 'long',
+      entry_time: at,
+      exit_time: at + 50,
+      entry_price: 200,
+      exit_price: 210,
+      stop_price: 190,
+      target_price: 220,
+      gross_return: net,
+      fees: 0,
+      net_return: net,
+      exit_reason: 'take_profit',
+      holding_bars: 5,
+      similarity_score: 1,
+      same_bar_ambiguity: false,
+    } as Trade
+  }
+
+  const labelsIn = (texts: string[]) => texts.filter((text) => /^#\d+ (Long|Short) /.test(text))
+
+  it('leaves out a label that would be painted over another one', () => {
+    // Each label used to be painted at its own box's corner with no look at
+    // the others: "#21 Long +0.49%" over "#23 Long +0.52%", unreadable.
+    const record = recording()
+    try {
+      const { canvas } = setup({
+        trades: [trade('t1', 1, 100), trade('t2', 2, 104), trade('t3', 3, 300)],
+      })
+      record.size(canvas)
+      record.paint()
+
+      const labels = labelsIn(record.calls.fillText)
+      expect(labels).toContain('#1 Long +0.50%')
+      expect(labels).not.toContain('#2 Long +0.50%')
+      expect(labels).toContain('#3 Long +0.50%')
+    } finally {
+      record.restore()
+    }
+  })
+
+  it('leaves out a label that would be painted under the legend', () => {
+    // Trades near the left edge of a chart sit exactly where the symbol and
+    // the O/H/L/C line are: "#11 Long -0.48%" over "O 11,684.00".
+    const record = recording()
+    try {
+      const { canvas } = setup({
+        trades: [
+          // Prices near the top of the pane, inside the legend's corner.
+          { ...trade('t1', 1, 100), entry_price: 30, stop_price: 25, target_price: 40, exit_price: 35 },
+          trade('t2', 2, 300),
+        ],
+        legendClear: { right: 200, bottom: 40 },
+      })
+      record.size(canvas)
+      record.paint()
+
+      const labels = labelsIn(record.calls.fillText)
+      expect(labels).not.toContain('#1 Long +0.50%')
+      expect(labels).toContain('#2 Long +0.50%')
+    } finally {
+      record.restore()
+    }
+  })
+
+  it('paints every label when none of them collide', () => {
+    const record = recording()
+    try {
+      const { canvas } = setup({
+        trades: [trade('t1', 1, 100), trade('t2', 2, 200), trade('t3', 3, 300)],
+      })
+      record.size(canvas)
+      record.paint()
+
+      expect(labelsIn(record.calls.fillText)).toHaveLength(3)
+    } finally {
+      record.restore()
+    }
+  })
+
+  it('always labels the trade that is selected, even on top of a neighbour', () => {
+    // The selected label is the one place the full text is promised.
+    const record = recording()
+    try {
+      const { canvas } = setup({
+        trades: [trade('t1', 1, 100), trade('t2', 2, 104)],
+        selectedTradeId: 't2',
+      })
+      record.size(canvas)
+      record.paint()
+
+      expect(labelsIn(record.calls.fillText)).toEqual(['#2 Long +0.50%'])
+    } finally {
+      record.restore()
+    }
+  })
+})

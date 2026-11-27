@@ -568,3 +568,145 @@ describe('what a run searches, as the panel says it', () => {
     expect(screen.getByText(/^Searching NQ, ES\./)).toBeInTheDocument()
   })
 })
+
+describe('the lookback line, 26 Nov bug hunt (BUG-016)', () => {
+  const line = () => screen.getByText(/^Searching the last/).textContent ?? ''
+
+  it('does not call a lookback longer than the chart "of the loaded history"', () => {
+    // 180 days loaded and a lookback of 365: the run searched back to the
+    // 365th day, and 17 of its 25 trades were dated before the first candle on
+    // the chart. The line said it searched "of the loaded history".
+    useWorkspace.setState({
+      rangeDays: 180,
+      testWindow: null,
+      search: { ...DEFAULT_SEARCH_CONFIG, lookbackDays: 365 },
+    })
+    renderPanel()
+
+    expect(line()).toContain('365 days')
+    expect(line()).not.toContain('of the loaded history')
+    // And it says how much the chart does hold, so the gap is readable.
+    expect(line()).toContain('180')
+  })
+
+  it('keeps the plain wording while the lookback fits inside the chart', () => {
+    useWorkspace.setState({
+      rangeDays: 180,
+      testWindow: null,
+      search: { ...DEFAULT_SEARCH_CONFIG, lookbackDays: 90 },
+    })
+    renderPanel()
+
+    expect(line()).toContain('Searching the last 90 days of the loaded history.')
+  })
+})
+
+describe('the setup and the test window without a mouse (V4-03)', () => {
+  const HOUR = 3_600_000
+  const history = Array.from({ length: 80 }, (_, index) => ({
+    symbol: 'NQ',
+    time: 1_780_000_000_000 + index * HOUR,
+    open: 100,
+    high: 102,
+    low: 99,
+    close: 101,
+    volume: 10,
+  }))
+
+  beforeEach(() => {
+    useWorkspace.setState({
+      selection: null,
+      testWindow: null,
+      rangeDays: 180,
+      search: DEFAULT_SEARCH_CONFIG,
+    })
+    useBars.mockReturnValue({ data: { bars: history }, isPlaceholderData: false })
+  })
+
+  it('marks the last N candles as the setup from two fields and a button', () => {
+    // The drag on the canvas was the only way to set a setup, so with a
+    // keyboard the run button stayed at "Select a setup to enable the run".
+    renderPanel()
+    expect(screen.getByRole('button', { name: 'Test strategy' })).toBeDisabled()
+
+    openDisclosure(/Setup by number/)
+    fireEvent.change(screen.getByLabelText('Candles'), { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use these candles' }))
+
+    // The same shape the drag stores.
+    expect(useWorkspace.getState().selection).toEqual({
+      symbol: 'NQ',
+      source_interval: '1h',
+      start_time: history[79 - 11].time,
+      end_time: history[79].time,
+    })
+    expect(screen.getByRole('button', { name: 'Test strategy' })).toBeEnabled()
+    expect(screen.getByText('12 candles')).toBeInTheDocument()
+  })
+
+  it('can end the setup some candles before the latest one', () => {
+    renderPanel()
+
+    openDisclosure(/Setup by number/)
+    fireEvent.change(screen.getByLabelText('Candles'), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText('Candles back'), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use these candles' }))
+
+    expect(useWorkspace.getState().selection).toMatchObject({
+      start_time: history[79 - 5 - 9].time,
+      end_time: history[79 - 5].time,
+    })
+  })
+
+  it('never marks a setup of fewer than five candles, as the drag cannot', () => {
+    // A field in this panel marks a number it cannot hold and keeps the last
+    // good one in force, so three typed in is never what is used.
+    renderPanel()
+
+    openDisclosure(/Setup by number/)
+    fireEvent.change(screen.getByLabelText('Candles'), { target: { value: '3' } })
+    expect(screen.getByLabelText('Candles')).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Use these candles' }))
+
+    const { selection } = useWorkspace.getState()
+    expect(selection?.end_time).toBe(history[79].time)
+    expect(selection?.start_time).toBe(history[79 - 19].time)
+  })
+
+  it('refuses a setup that reaches back past the candles that are loaded', () => {
+    renderPanel()
+
+    openDisclosure(/Setup by number/)
+    fireEvent.change(screen.getByLabelText('Candles'), { target: { value: '60' } })
+    fireEvent.change(screen.getByLabelText('Candles back'), { target: { value: '40' } })
+
+    expect(screen.getByRole('button', { name: 'Use these candles' })).toBeDisabled()
+  })
+
+  it('sets the test window from a number of days', () => {
+    renderPanel()
+
+    openDisclosure(/Window by number/)
+    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use this window' }))
+
+    expect(useWorkspace.getState().testWindow).toEqual({
+      start_time: history[79 - 48].time,
+      end_time: history[79].time,
+    })
+  })
+
+  it('sets a test window that ends some days before the latest candle', () => {
+    renderPanel()
+
+    openDisclosure(/Window by number/)
+    fireEvent.change(screen.getByLabelText('Days'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('Days back'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use this window' }))
+
+    expect(useWorkspace.getState().testWindow).toEqual({
+      start_time: history[79 - 48].time,
+      end_time: history[79 - 24].time,
+    })
+  })
+})

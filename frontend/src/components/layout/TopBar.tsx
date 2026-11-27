@@ -19,7 +19,6 @@ import type { LucideIcon } from 'lucide-react'
 
 import { SegmentedControl } from '@/components/ui/fields'
 import { Badge, Button, Spinner } from '@/components/ui/primitives'
-import { useBacktestHistory } from '@/hooks/useBacktest'
 import { useProviderStatus } from '@/hooks/useMarketData'
 import {
   useChartedSymbols,
@@ -29,8 +28,8 @@ import {
 } from '@/store/workspace'
 import { PROVIDER_LABELS, SYMBOLS, type SymbolKey } from '@/types/market'
 import { IntervalPicker } from '@/components/layout/IntervalPicker'
-import { formatClock, formatDate, formatDateTime, formatNumber } from '@/utils/format'
-import type { BacktestListItem } from '@/types/backtest'
+import { RunPicker } from '@/components/layout/RunPicker'
+import { formatDateTime } from '@/utils/format'
 
 export function TopBar() {
   // Timestamps below are drawn in the zone chosen in the status bar;
@@ -38,15 +37,12 @@ export function TopBar() {
   useTimeZone()
 
   const statusQuery = useProviderStatus()
-  const historyQuery = useBacktestHistory()
 
   const primarySymbol = useWorkspace((state) => state.primarySymbol)
   const compareSymbols = useWorkspace((state) => state.compareSymbols)
-  const activeId = useWorkspace((state) => state.activeBacktestId)
 
   const setPrimarySymbol = useWorkspace((state) => state.setPrimarySymbol)
   const toggleCompareSymbol = useWorkspace((state) => state.toggleCompareSymbol)
-  const setActiveBacktestId = useWorkspace((state) => state.setActiveBacktestId)
 
   const status = statusQuery.data
   const provider = status?.active_provider
@@ -135,28 +131,9 @@ export function TopBar() {
           at all to put an earlier run back on screen. Narrower there, where the
           bar also carries the full product name and the "no API key" badge;
           the run labels are long, and the select truncates rather than wraps.
+          Below `lg` the results panel carries the same picker instead (BUG-013).
         */}
-        {historyQuery.data && historyQuery.data.length > 0 && (
-          <label className="hidden items-center gap-1.5 lg:flex">
-            <span className="label-caps">Run</span>
-            <select
-              className="h-6 max-w-[10rem] rounded border border-input bg-[hsl(var(--panel-raised))] px-1.5 text-2xs outline-none focus:border-primary/60 xl:max-w-[18rem]"
-              value={activeId ?? ''}
-              onChange={(event) => setActiveBacktestId(event.target.value || null)}
-            >
-              <option value="">Latest / none</option>
-              {groupBySetup(historyQuery.data).map((group) => (
-                <optgroup key={group.key} label={group.title}>
-                  {runLabels(group.runs).map((text, index) => (
-                    <option key={group.runs[index].id} value={group.runs[index].id}>
-                      {text}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-        )}
+        <RunPicker className="hidden lg:flex" />
 
         {statusQuery.isLoading ? (
           <Spinner className="text-muted-foreground" />
@@ -265,63 +242,4 @@ function LayoutPicker() {
       ))}
     </div>
   )
-}
-
-
-/**
- * Runs gathered under the setup they were testing.
- *
- * A flat list of every run is unreadable once you have tried a few things:
- * forty rows of "ES 1h - 28% win" differ only in a timestamp, and the one
- * question worth asking of the list -- what did I already try against *this*
- * window, and what did it give me -- cannot be answered from it at all.
- *
- * Grouping by the selection answers it directly, and it is the same unit the
- * backend counts configurations against, so the list and the family-wise
- * p-value are talking about the same thing.
- *
- * Groups keep the order their newest run appeared in, so the most recent work
- * stays at the top rather than being reordered by setup date.
- */
-/**
- * What each saved run is called in the picker.
- *
- * Its win rate, its rules and when it ran -- to the minute, which two runs of
- * the same rules a few seconds apart share, so the picker offered two
- * identical rows and no way to tell which was which. Where that happens the
- * seconds are added, to those rows only.
- */
-function runLabels(runs: BacktestListItem[]): string[] {
-  const head = (item: BacktestListItem) =>
-    `${item.win_rate != null ? `${formatNumber(item.win_rate, 0)}%` : item.status} · ${
-      item.label || 'default rules'
-    }`
-  const texts = runs.map((item) => `${head(item)} · ${formatDateTime(item.created_at)}`)
-  return runs.map((item, index) =>
-    texts.indexOf(texts[index]) === texts.lastIndexOf(texts[index])
-      ? texts[index]
-      : `${head(item)} · ${formatDate(item.created_at)}, ${formatClock(item.created_at)}`,
-  )
-}
-
-function groupBySetup(items: BacktestListItem[]) {
-  const groups = new Map<string, { key: string; title: string; runs: BacktestListItem[] }>()
-
-  for (const item of items) {
-    const key = `${item.primary_symbol}|${item.interval}|${item.selection_start}|${item.selection_end}`
-    const existing = groups.get(key)
-    if (existing) {
-      existing.runs.push(item)
-      continue
-    }
-    groups.set(key, {
-      key,
-      title: item.selection_start
-        ? `${item.primary_symbol} ${item.interval} · setup ${formatDateTime(item.selection_start)}`
-        : `${item.primary_symbol} ${item.interval}`,
-      runs: [item],
-    })
-  }
-
-  return [...groups.values()]
 }

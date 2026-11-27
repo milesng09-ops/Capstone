@@ -26,6 +26,7 @@ import {
 } from '@/store/workspace'
 import { TOOL_HINTS, TOOL_LABELS } from '@/types/drawing'
 import { INTERVAL_LABELS } from '@/types/market'
+import { cn } from '@/utils/cn'
 import { formatClock } from '@/utils/format'
 import { offsetLabel, TIME_ZONES, timeZoneLabel } from '@/utils/timezone'
 
@@ -45,7 +46,7 @@ const SHORT_DISCLAIMER = 'Educational use only — past results are not future p
  * instant, so it follows the twice-yearly daylight-saving shift that a fixed
  * label would get wrong for weeks at a time.
  */
-function Clock() {
+function Clock({ className }: { className?: string }) {
   // The choice drives the picker; the resolved zone drives the clock, since
   // `Exchange` and `Local` are answers rather than zones.
   const choice = useWorkspace((state) => state.timeZone)
@@ -81,7 +82,7 @@ function Clock() {
   }, [])
 
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+    <div className={cn('flex shrink-0 items-center gap-1.5 pl-2', className)}>
       <span className="numeric text-2xs tabular-nums text-foreground">
         {formatClock(now, zone)}
       </span>
@@ -109,34 +110,61 @@ export function StatusBar() {
   const setRangeDays = useWorkspace((state) => state.setRangeDays)
   const tool = useWorkspace((state) => state.tool)
 
+  /*
+   * A strip that wraps instead of scrolling, and never cuts a sentence short.
+   *
+   * It was a single 28px row that scrolled sideways. At 390px it was 524px
+   * wide, so the clock and the time zone picker sat off the screen with
+   * nothing to say the bar scrolled (V4-04); below 640px the disclaimer was
+   * hidden outright, with a win rate on screen and no caveat anywhere, and at
+   * every other width it was cut off mid-clause with an ellipsis (V4-01). A
+   * caveat that is cut short is no better than one that is missing, and a
+   * control that is off the screen is not a control, so the bar now wraps:
+   * one row where everything fits, two where it does not, three at the very
+   * narrowest.
+   *
+   * On a phone (`order-*` below `sm`) that is the history presets and the
+   * error log on the first row, the disclaimer beside the clock on the second.
+   * From `sm` the error log and the clock are one block, pushed to the right
+   * wherever it lands; from `lg` the disclaimer sits against it, as it always
+   * did.
+   */
   return (
-    <footer className="panel flex h-7 shrink-0 items-center gap-2 overflow-x-auto border-t border-border px-2">
-      <span className="label-caps hidden sm:block">History</span>
-      <SegmentedControl<string>
-        variant="plain"
-        value={String(rangeDays)}
-        options={RANGE_PRESETS.map((days) => {
-          // Shown but disabled rather than hidden: a row of presets that
-          // changes length as you switch interval is harder to read than one
-          // that stays put and says why a button is out of reach.
-          const tooMuch = days > longestRange(interval)
-          return {
-            value: String(days),
-            label: days >= 365 ? `${days / 365}y` : `${days}d`,
-            disabled: tooMuch,
-            title: tooMuch
-              ? `${days} days of ${INTERVAL_LABELS[interval]} candles is more than one ` +
-                'request can carry. Load less history, or use a larger interval.'
-              : `Load ${days} days of candles`,
-          }
-        })}
-        onChange={(value) => setRangeDays(Number(value) as RangeDays)}
-      />
+    <footer className="panel flex min-h-7 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border px-2">
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="label-caps hidden sm:block">History</span>
+        <SegmentedControl<string>
+          variant="plain"
+          value={String(rangeDays)}
+          options={RANGE_PRESETS.map((days) => {
+            // Shown but disabled rather than hidden: a row of presets that
+            // changes length as you switch interval is harder to read than one
+            // that stays put and says why a button is out of reach.
+            const tooMuch = days > longestRange(interval)
+            return {
+              value: String(days),
+              label: days >= 365 ? `${days / 365}y` : `${days}d`,
+              disabled: tooMuch,
+              title: tooMuch
+                ? `${days} days of ${INTERVAL_LABELS[interval]} candles is more than one ` +
+                  'request can carry. Load less history, or use a larger interval.'
+                : `Load ${days} days of candles`,
+            }
+          })}
+          onChange={(value) => setRangeDays(Number(value) as RangeDays)}
+        />
+      </div>
 
       {tool !== 'cursor' && (
         <>
-          <span className="bar-divider" />
-          <p className="truncate text-2xs text-foreground">
+          <span className="bar-divider hidden sm:block" />
+          {/*
+           * `basis-0`: it takes the room that is left and never asks for any, so
+           * picking a tool cannot push the strip onto a new row -- the layout
+           * moving under the pointer is what this strip replaced a banner to
+           * avoid. Hidden on a phone, where there was never room to read it.
+           */}
+          <p className="hidden min-w-0 flex-1 basis-0 truncate text-2xs text-foreground sm:block">
             <span className="font-medium">{TOOL_LABELS[tool]}</span>
             <span className="text-muted-foreground"> — {TOOL_HINTS[tool]}</span>
           </p>
@@ -144,22 +172,25 @@ export function StatusBar() {
       )}
 
       {/*
-       * Two lengths of the same caveat. The full sentence was being cut off
-       * mid-clause below about 1200px -- a disclaimer truncated at "not the
-       * market you will" is worse than a short one that finishes, so under
-       * that width the short form runs instead and the full text stays on
-       * the tooltip. It shortens; it never disappears.
+       * Two lengths of the same caveat. The full sentence is about 960px long,
+       * which fits beside everything else in this strip only from about 1700px,
+       * so until then the short form runs -- all of it, wrapping onto a second
+       * line where it must, never ending in an ellipsis. The full text stays
+       * on the tooltip. It shortens; it never disappears and is never cut.
        */}
       <p
-        className="ml-auto hidden shrink truncate pl-2 text-2xs text-muted-foreground sm:block"
+        className="order-3 min-w-0 flex-[1_1_8rem] text-2xs leading-snug text-muted-foreground sm:order-none sm:flex-none lg:ml-auto"
         title={DISCLAIMER}
       >
-        <span className="xl:hidden">{SHORT_DISCLAIMER}</span>
-        <span className="hidden xl:inline">{DISCLAIMER}</span>
+        <span className="min-[1700px]:hidden">{SHORT_DISCLAIMER}</span>
+        <span className="hidden min-[1700px]:inline">{DISCLAIMER}</span>
       </p>
 
-      <ErrorLogButton />
-      <Clock />
+      {/* `contents` below `sm`: the two are then separate items, one to each row. */}
+      <div className="contents sm:ml-auto sm:flex sm:shrink-0 sm:items-center sm:gap-2 lg:ml-0">
+        <ErrorLogButton className="order-2 ml-auto sm:order-none sm:ml-0" />
+        <Clock className="order-4 max-sm:ml-auto sm:order-none" />
+      </div>
     </footer>
   )
 }

@@ -125,6 +125,26 @@ class Settings(BaseSettings):
         return f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
 
     @property
+    def database_label(self) -> str:
+        """The database, named without a way in: its kind and its name.
+
+        What an API response may say about it. ``resolved_database_url`` is a
+        local path for SQLite and, for a server database, carries the user and
+        password; neither belongs in anything a caller can read.
+        """
+
+        from sqlalchemy.engine import make_url
+
+        url = make_url(self.resolved_database_url)
+        kind = url.get_backend_name()
+        if kind == "sqlite":
+            name = Path(url.database).name if url.database else ":memory:"
+            return f"sqlite:///{name or ':memory:'}"
+        port = f":{url.port}" if url.port else ""
+        database = f"/{url.database}" if url.database else ""
+        return f"{kind}://{url.host or ''}{port}{database}"
+
+    @property
     def demo_dir(self) -> Path:
         return Path(self.demo_data_dir)
 

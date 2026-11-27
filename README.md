@@ -89,10 +89,14 @@ cd frontend && npm install && npm run dev
 Then open http://localhost:5173. Interactive API docs are at
 http://localhost:8000/docs.
 
-No API key is needed to start. The backend falls back automatically:
-Massive → Yahoo Finance → bundled demo data. Demo data is synthetic and
-generated from a fixed seed; the UI labels it as such everywhere it appears, so
-a win rate computed on it can never be mistaken for one computed on real prices.
+No API key is needed to start: without one the backend uses Yahoo Finance, and
+with a Massive key it tries Massive first and falls back to Yahoo
+(`DATA_PROVIDER=auto`, the default). Bundled demo data is in neither chain, so a
+quota or an outage never quietly swaps generated candles in for real prices; ask
+for it by name with `DATA_PROVIDER=demo`. Demo data is synthetic and generated
+from fixed seeds, and runs up to the latest closed bar so every history
+preset has candles; the UI labels it as such everywhere it appears, so a win
+rate computed on it can never be mistaken for one computed on real prices.
 To use live data, put `MASSIVE_API_KEY=...` in `backend/.env` (see
 `backend/.env.example`; keys come from https://massive.com/dashboard/keys).
 

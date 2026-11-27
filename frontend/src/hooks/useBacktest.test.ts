@@ -8,6 +8,7 @@ import {
   buildGxtRequest,
   RUN_BACKTEST_MUTATION_KEY,
   searchedSymbols,
+  useForgetMissingRun,
   useRunBacktest,
 } from '@/hooks/useBacktest'
 import { buildRange } from '@/hooks/useChartRange'
@@ -388,5 +389,74 @@ describe('running a backtest', () => {
     )
     const [run] = client.getMutationCache().getAll()
     expect(run.options.mutationKey).toEqual(['run-backtest'])
+  })
+})
+
+describe('a saved run that is no longer on the server (BUG-013)', () => {
+  function wrap() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const Wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    return { client, Wrapper }
+  }
+  const saved = (id: string) =>
+    ({
+      id,
+      created_at: 1,
+      primary_symbol: 'NQ',
+      interval: '1h',
+      status: 'complete',
+      selection_start: 1,
+      selection_end: 2,
+      label: 'default rules',
+      trades_executed: 3,
+      win_rate: 33,
+      net_return: 0.1,
+    }) as never
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    useWorkspace.setState({ activeBacktestId: null })
+  })
+
+  it('is let go once the saved runs have loaded without it', async () => {
+    // The run is now remembered across a reload, so a database that was
+    // cleared in between would otherwise leave a "could not be loaded" panel
+    // that nothing on screen explains.
+    vi.spyOn(api, 'listBacktests').mockResolvedValue([saved('another')])
+    useWorkspace.setState({ activeBacktestId: 'gone' })
+    const { Wrapper } = wrap()
+
+    renderHook(() => useForgetMissingRun(), { wrapper: Wrapper })
+
+    await waitFor(() => expect(useWorkspace.getState().activeBacktestId).toBeNull())
+  })
+
+  it('is kept while the saved runs still list it', async () => {
+    const list = vi.spyOn(api, 'listBacktests').mockResolvedValue([saved('mine')])
+    useWorkspace.setState({ activeBacktestId: 'mine' })
+    const { Wrapper } = wrap()
+
+    renderHook(() => useForgetMissingRun(), { wrapper: Wrapper })
+
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(useWorkspace.getState().activeBacktestId).toBe('mine')
+  })
+
+  it('never drops a run opened after startup that the list has not caught up with', async () => {
+    // A run that has just finished is opened before the list refetches.
+    let release: (runs: never[]) => void = () => {}
+    vi.spyOn(api, 'listBacktests').mockImplementation(
+      () => new Promise((resolve) => { release = resolve as typeof release }),
+    )
+    useWorkspace.setState({ activeBacktestId: null })
+    const { Wrapper } = wrap()
+    renderHook(() => useForgetMissingRun(), { wrapper: Wrapper })
+
+    act(() => useWorkspace.getState().setActiveBacktestId('just-finished'))
+    await act(async () => release([]))
+
+    expect(useWorkspace.getState().activeBacktestId).toBe('just-finished')
   })
 })

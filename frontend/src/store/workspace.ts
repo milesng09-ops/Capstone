@@ -230,6 +230,9 @@ interface WorkspaceState {
   learning: LearningSettings
   strategy: StrategyKind
   gxt: GxtSettings
+  gxtLookbackDays: number
+  setGxtLookbackDays: (days: number) => void
+  loadGxtExampleWeek: () => void
   /** Client-side only: the engine answers in percentages and sizes nothing. */
   sizing: SizingConfig
 
@@ -449,6 +452,7 @@ export const useWorkspace = create<WorkspaceState>()(
       learning: DEFAULT_LEARNING_SETTINGS,
       strategy: 'pattern',
       gxt: DEFAULT_GXT_SETTINGS,
+      gxtLookbackDays: 7,
       sizing: DEFAULT_SIZING,
       activeBacktestId: null,
       showTrades: true,
@@ -684,6 +688,17 @@ export const useWorkspace = create<WorkspaceState>()(
       updateLearning: (patch) =>
         set((state) => ({ learning: { ...state.learning, ...patch } })),
       setStrategy: (strategy) => set({ strategy, activeBacktestId: null, selectedTradeId: null }),
+      setGxtLookbackDays: (gxtLookbackDays) => set({ gxtLookbackDays }),
+      loadGxtExampleWeek: () => set((state) => ({
+        primarySymbol: 'NQ', compareSymbols: ['ES'], interval: '1h', rangeDays: 7,
+        intervalOverrides: {}, selection: null, selectedTradeId: null, activeBacktestId: null,
+        gxt: { ...DEFAULT_GXT_SETTINGS, sequence_model: 'c2_continuation' },
+        testWindow: { start_time: Date.UTC(2026, 6, 6), end_time: Date.UTC(2026, 6, 13) },
+        // Only the execution settings used by this example need to change.
+        rules: { ...state.rules, maximum_holding_bars: 24, slippage_percent: 0.01,
+          fee_percent: 0.02, allow_overlapping_trades: true },
+        search: { ...state.search, maximumMatches: 25 },
+      })),
       updateGxt: (patch) => set((state) => ({ gxt: { ...state.gxt, ...patch } })),
       updateSizing: (patch) => set((state) => ({ sizing: { ...state.sizing, ...patch } })),
 
@@ -769,6 +784,7 @@ export const useWorkspace = create<WorkspaceState>()(
         learning: state.learning,
         strategy: state.strategy,
         gxt: state.gxt,
+        gxtLookbackDays: state.gxtLookbackDays,
         sizing: state.sizing,
         showTrades: state.showTrades,
       }),

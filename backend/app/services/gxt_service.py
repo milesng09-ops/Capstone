@@ -98,9 +98,9 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
             "bars": [b for b in result.bars if start - 3 * DAY_MS <= b.time and b.time + step <= end]
         })
     primary_result = series[primary]
-    if not primary_result.bars:
+    if not any(bar.time >= start for bar in primary_result.bars):
         raise BacktestValidationError("No completed candles are available in this GXT window.")
-    if request.gxt.require_cross_asset and any(not result.bars for result in series.values()):
+    if request.gxt.require_cross_asset and any(not any(bar.time >= start for bar in result.bars) for result in series.values()):
         raise BacktestValidationError("A comparison market has no completed data. GXT cannot confirm synchronization.")
     if request.gxt.require_cross_asset and len({r.quality == "demo" for r in series.values()}) > 1:
         raise BacktestValidationError("GXT cannot compare synthetic demo prices with real market prices.")
@@ -114,7 +114,13 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
             interval=request.interval, settings=request.gxt,
             tick_size=get_instrument(primary).tick_size, start=start, end=end,
         )
+        continuation = request.gxt.sequence_model == 'c2_continuation'
         if not diagnostics.get("eligible_4h_pairs"):
+            if continuation:
+                raise BacktestValidationError(
+                    "Insufficient GXT history: the window needs a new 4H open preceded by "
+                    "a complete 4H candle with both final hourly candles."
+                )
             raise BacktestValidationError(
                 "Insufficient GXT history: no adjacent complete 4H candles are available "
                 "for this test window. Load a longer window with continuous 1m–1h data."
@@ -127,7 +133,6 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
         # A cap selects the earliest signals, never the most profitable ones.
         diagnostics["signals_beyond_limit"] = max(0, len(signals) - request.search.maximum_matches)
         signals = signals[:request.search.maximum_matches]
-        continuation = request.gxt.sequence_model == 'c2_continuation'
         details = GxtRunDetails(version='gxt-c2-continuation-v2' if continuation else 'gxt-research-v1', diagnostics=diagnostics, cached_only=cached_only)
         trades, matches = [], []
         previous_exit = -1

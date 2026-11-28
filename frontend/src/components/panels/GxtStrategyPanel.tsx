@@ -20,16 +20,17 @@ export function GxtStrategyPanel() {
   const entryInterval = gxt.entry_interval ?? interval
   const supported = ['1m', '2m', '3m', '5m', '15m', '30m', '1h'].includes(entryInterval)
   const missingReference = gxt.require_cross_asset && symbols.length < 2
-  const start = testWindow?.start_time ?? range.to - search.lookbackDays * 86_400_000
+  const start = testWindow?.start_time ?? range.to - state.gxtLookbackDays * 86_400_000
   const end = testWindow?.end_time ?? range.to
 
   const submit = () => {
     const request = buildGxtRequest({
       primarySymbol: state.primarySymbol, symbols, interval,
-      rules, search, gxt: { ...gxt, sequence_model: sequenceModel }, rangeEnd: range.to, testWindow,
+      rules, search: { ...search, lookbackDays: state.gxtLookbackDays }, gxt: { ...gxt, sequence_model: sequenceModel }, rangeEnd: range.to, testWindow,
     })
     run.mutate(request, { onSuccess: (result) => {
       state.setActiveBacktestId(result.id)
+      state.selectTrade(result.trades[0]?.id ?? null)
       state.setShowTrades(true)
       state.setResultsOpen(true)
     } })
@@ -44,6 +45,9 @@ export function GxtStrategyPanel() {
           full narrative, PSP and Strength Switch still require reviewed definitions.
         </p>
         <p className="text-2xs text-muted-foreground">If Massive reaches its limit, this backtest runs on cached Massive CME Group candles only. Missing history is excluded; trades still require a valid setup.</p>
+        <Button size="sm" variant="secondary" disabled={run.isPending} onClick={state.loadGxtExampleWeek}>
+          Load example week · NQ / ES · July 6–12, 2026 UTC
+        </Button>
         <SelectField label="Sequence variant" value={sequenceModel}
           options={[{ value: 'c2_continuation', label: '4H continuation / 1H C2 (lesson subset)' },
             { value: 'legacy_gap', label: 'Legacy 4H reversal + new gap hypothesis' }]}
@@ -101,8 +105,8 @@ export function GxtStrategyPanel() {
             <CalendarRange size={12} /> Draw test window
           </Button>
           {testWindow ? <Button size="sm" variant="ghost" onClick={() => state.setTestWindow(null)}>Use lookback</Button> :
-            <NumberField label="Lookback days" value={search.lookbackDays} min={1} max={730}
-              onChange={(lookbackDays) => state.updateSearch({ lookbackDays })} />}
+            <NumberField label="Lookback days" value={state.gxtLookbackDays} min={1} max={730}
+              onChange={state.setGxtLookbackDays} />}
           <NumberField label="First signals to test" value={search.maximumMatches} min={1} max={25}
             hint="Earliest signals in time, including signals skipped at entry. Never ranked by their outcome."
             onChange={(maximumMatches) => state.updateSearch({ maximumMatches })} />

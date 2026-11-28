@@ -51,7 +51,6 @@ test('GXT submits, simulates, saves and displays a warmup-context trade', async 
   expect(result.trades[0].target_price).toBe(140)
   const row = page.getByRole('row').filter({ hasText: 'NQ' })
   await expect(row).toHaveCount(1)
-  await row.click()
   await expect(row).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('GXT research · #1 long NQ')).toBeVisible()
   // A mounted canvas can still be completely blank; inspect the actual
@@ -69,15 +68,13 @@ test('GXT submits, simulates, saves and displays a warmup-context trade', async 
 test('selecting an old trade loads its candles outside the live chart range', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Backtest GXT research' }).click()
-  const row = page.getByRole('row').filter({ hasText: 'NQ' })
-  await expect(row).toHaveCount(1)
   const historicalBars = page.waitForResponse(r => {
     const url = new URL(r.url())
     return url.pathname === '/api/bars' && Number(url.searchParams.get('from')) < BASE + 11 * HOUR
       && Number(url.searchParams.get('to')) > BASE + 12 * HOUR
   })
-  await row.click()
+  await page.getByRole('button', { name: 'Backtest GXT research' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'NQ' })).toHaveAttribute('aria-selected', 'true')
   expect((await (await historicalBars).json()).bars.length).toBeGreaterThan(0)
   await expect(page.locator(OVERLAY).first()).toBeVisible()
   await expect(page.getByText('GXT research · #1 long NQ')).toBeVisible()
@@ -110,7 +107,7 @@ test('source-linked continuation trades at the 4H open and displays its lesson e
   expect(run.summary.gxt.version).toBe('gxt-c2-continuation-v2')
   expect(run.trades).toHaveLength(1)
   expect(run.trades[0].entry_time).toBe(BASE+4*HOUR)
-  await page.locator('tr[title="Show this trade on the chart"]').filter({ hasText: 'YM' }).click()
+  await expect(page.locator('tr[title="Show this trade on the chart"]').filter({ hasText: 'YM' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('GXT research · #1 long YM')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Garrett lesson at the rule timestamp' })).toHaveCount(2)
   await page.screenshot({ path: 'test-results/gxt-continuation-trade.png' })

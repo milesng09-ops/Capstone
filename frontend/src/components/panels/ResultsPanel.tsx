@@ -134,7 +134,7 @@ export function ResultsPanel() {
         </p>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3">
         {tab === 'equity' && <EquityCurve points={summary.equity_curve} />}
         {tab === 'trades' && (
           <>
@@ -163,7 +163,7 @@ export function ResultsPanel() {
                 />}
               </div>
             )}
-            {!(summary.gxt && result.trades.length === 0) && <div className="min-h-0 flex-1">
+            {!(summary.gxt && result.trades.length === 0) && <div className="min-h-24 flex-1">
               <TradesTable
                 ruleBased={Boolean(summary.gxt)}
                 trades={result.trades}

@@ -236,6 +236,8 @@ export type StrategyKind = 'pattern' | 'gxt_research'
 
 export interface GxtSettings {
   sequence_model?: 'legacy_gap' | 'c2_continuation'
+  /** Reversal entry: close through the last opposite candle's open (CISD), or the older gap rule. */
+  entry_trigger?: 'cisd' | 'gap' | '4h_open'
   entry_interval?: '1m' | '2m' | '3m' | '5m' | '15m' | '30m' | '1h' | null
   /** Scan stored Massive candles only: instant, but limited to what was loaded. */
   use_cached_data_only?: boolean
@@ -268,6 +270,9 @@ export interface GxtEvidence {
   target_price: number
   gap_bottom: number | null
   gap_top: number | null
+  /** The CISD line the entry candle closed through, and that candle's open time. */
+  cisd_level?: number | null
+  cisd_candle_time?: number | null
   reference_symbols: string[]
   opposed_close_symbols: string[]
   entry_session_ny: string

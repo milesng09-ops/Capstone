@@ -132,16 +132,45 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
         if first < 1 or first >= len(candles) or candles[first].time != boundary or candles[first-1].time + step != boundary:
             stats['missing_entry_bar'] += 1
             continue
-        local = datetime.fromtimestamp(boundary / 1000, NY)
+        stop = c2.low-tick_size*settings.stop_buffer_ticks if long else c2.high+tick_size*settings.stop_buffer_ticks
+        target = previous.high if long else previous.low
+        expiry = boundary + FOUR_HOURS
+        cisd_level = cisd_time = None
+        if settings.entry_trigger == 'cisd':
+            # Execution waits for the entry-timeframe CISD inside the new 4H
+            # candle instead of buying or selling its open blind.
+            found = _scan_cisd(candles, times, seed_from=c2.time, first=first, long=long,
+                               stop=stop, target=target, step=step, max_bars=settings.confirmation_bars,
+                               expiry=expiry, end=end, stats=stats)
+            if found is None:
+                stats['profiles_without_entry'] += 1
+                continue
+            signal_index, cisd_level, cisd_time = found
+            confirmed = candles[signal_index].time + step
+        else:
+            signal_index, confirmed = first - 1, boundary
+        local = datetime.fromtimestamp(confirmed / 1000, NY)
         if settings.ny_morning_only and not 570 <= local.hour*60+local.minute < 660:
             stats['outside_ny_morning'] += 1
             continue
+        if cisd_level is not None:
+            against = 'down-close' if long else 'up-close'
+            entry_steps = [
+                f"In the new 4H candle, an entry-timeframe candle closed {'above' if long else 'below'} "
+                f"the open of the last {against} candle (CISD at {cisd_level:g}).",
+                'Research execution: enter at that close (the next open), stop beyond 1H C2, '
+                'target the prior 4H extreme; validate entry reward/risk.',
+            ]
+        else:
+            entry_steps = [
+                'The new 4H candle opens at the start of 1H C3; the swing is already confirmed before entry.',
+                'Research execution: next 4H open, stop beyond 1H C2, target the prior 4H extreme; validate entry reward/risk.',
+            ]
         evidence = GxtEvidence(
             sequence_model='c2_continuation', direction=direction, profile='1h_c2_sweep_reclaim',
-            context_start=stamp, context_end=boundary, confirmed_at=boundary,
-            signal_bar_time=candles[first-1].time, swept_level=c1.low if long else c1.high,
-            stop_price=c2.low-tick_size*settings.stop_buffer_ticks if long else c2.high+tick_size*settings.stop_buffer_ticks,
-            target_price=previous.high if long else previous.low,
+            context_start=stamp, context_end=boundary, confirmed_at=confirmed,
+            signal_bar_time=candles[signal_index].time, swept_level=c1.low if long else c1.high,
+            stop_price=stop, target_price=target, cisd_level=cisd_level, cisd_candle_time=cisd_time,
             reference_symbols=divergent, opposed_close_symbols=opposed,
             entry_session_ny=local.isoformat(),
             source_links=['https://www.youtube.com/watch?v=BueHY7EFUx0&t=86',
@@ -149,14 +178,62 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
             steps=[
                 'A complete prior 4H candle contains two complete final 1H candles, C1 and C2.',
                 'The final 1H C2 sweeps one C1 extreme and closes back beyond it, confirming the reversal.',
-                'The new 4H candle opens at the start of 1H C3; the swing is already confirmed before entry.',
                 'Optional matched-hour sweep divergence is an additional research filter, not verified PSP.',
-                'Research execution: next 4H open, stop beyond 1H C2, target the prior 4H extreme; validate entry reward/risk.',
+                *entry_steps,
             ],
         )
-        signals.append(GxtSignal(bisect_left(times, stamp), first-1, boundary+FOUR_HOURS, evidence))
+        signals.append(GxtSignal(bisect_left(times, stamp), signal_index, expiry, evidence))
         stats['confirmed_signals'] += 1
     return signals, dict(stats)
+
+
+def _scan_cisd(candles, times, *, seed_from, first, long, stop, target, step, max_bars, expiry, end, stats):
+    """The first CISD at or after `first`, as (bar index, line, line candle time).
+
+    The line is seeded from the candles since `seed_from` (the setup candle)
+    and then walked forward one closed candle at a time, so nothing after the
+    candle that closes through it is ever read.  Touching the stop or target
+    first, a hole in the data, or running past the 4H expiry ends the attempt.
+    """
+    level = level_time = None
+    for prior in candles[bisect_left(times, seed_from):first]:
+        level, level_time = _cisd_step(prior, long, level, level_time)
+    for index in range(first, min(len(candles), first + max_bars)):
+        bar = candles[index]
+        if bar.time + step >= expiry or bar.time + step > end:
+            return None
+        if bar.time != candles[first].time + (index - first) * step:
+            stats['confirmation_data_gap'] += 1
+            return None
+        if (bar.low <= stop or bar.high >= target) if long else (bar.high >= stop or bar.low <= target):
+            stats['invalidated_before_confirmation'] += 1
+            return None
+        broken = level is not None and _closes_through(bar, level, long)
+        if broken:
+            return index, level, level_time
+        level, level_time = _cisd_step(bar, long, level, level_time)
+    return None
+
+
+def _closes_through(bar: Candle, level: float, long: bool) -> bool:
+    """CISD: a close beyond the open of the last candle against the trade."""
+    return bar.close > level if long else bar.close < level
+
+
+def _cisd_step(bar: Candle, long: bool, level: float | None, level_time: int | None):
+    """Advance the CISD level by one candle, as a trader moves the line.
+
+    For a long the level is the open of the most recent down-close candle;
+    every new down-close candle moves it to that candle's open.  A close above
+    it is the change in state, after which the level is spent until the next
+    down-close candle.  A short mirrors this with up-close candles.  A doji
+    (close equal to open) is neither and leaves the level where it was.
+    """
+    if level is not None and _closes_through(bar, level, long):
+        level, level_time = None, None
+    if bar.close < bar.open if long else bar.close > bar.open:
+        level, level_time = bar.open, bar.time
+    return level, level_time
 
 
 def find_gxt_signals(
@@ -222,6 +299,15 @@ def find_gxt_signals(
         expiry = known + FOUR_HOURS
         first = bisect_left(times, known)
         triggered = False
+        cisd = settings.entry_trigger == "cisd"
+        level = level_time = None
+        if cisd:
+            # The candle the entry must close through can sit inside C2 itself
+            # (the last down-close before the reclaim, for a long). A close
+            # through it while C2 was still forming happened before the 4H
+            # context existed, so that break is spent, not chased afterwards.
+            for prior in candles[bisect_left(times, stamp):first]:
+                level, level_time = _cisd_step(prior, long, level, level_time)
         for index in range(first, min(len(candles), first + settings.confirmation_bars)):
             bar = candles[index]
             confirmed = bar.time + step
@@ -235,14 +321,23 @@ def find_gxt_signals(
             if invalid:
                 stats["invalidated_before_confirmation"] += 1
                 break
-            if index < first + 2:
-                continue
-            a, b, c = candles[index - 2:index + 1]
-            body = abs(b.close - b.open) / (b.high - b.low) if b.high > b.low else 0.0
-            gap = c.low > a.high if long else c.high < a.low
-            displacement = b.close > b.open if long else b.close < b.open
-            if not gap or not displacement or body < settings.minimum_body_fraction:
-                continue
+            bottom = top = cisd_level = cisd_time = None
+            if cisd:
+                broken = level is not None and _closes_through(bar, level, long)
+                cisd_level, cisd_time = level, level_time
+                level, level_time = _cisd_step(bar, long, level, level_time)
+                if not broken:
+                    continue
+            else:
+                if index < first + 2:
+                    continue
+                a, b, c = candles[index - 2:index + 1]
+                body = abs(b.close - b.open) / (b.high - b.low) if b.high > b.low else 0.0
+                gap = c.low > a.high if long else c.high < a.low
+                displacement = b.close > b.open if long else b.close < b.open
+                if not gap or not displacement or body < settings.minimum_body_fraction:
+                    continue
+                bottom, top = (a.high, c.low) if long else (c.high, a.low)
             local = datetime.fromtimestamp(confirmed / 1000, NY)
             minute = local.hour * 60 + local.minute
             if settings.ny_morning_only and not 570 <= minute < 660:
@@ -253,20 +348,32 @@ def find_gxt_signals(
                 # the same profile to cherry-pick a later in-window entry.
                 stats["entry_before_window"] += 1
                 break
-            bottom, top = (a.high, c.low) if long else (c.high, a.low)
+            if cisd:
+                against = "down-close" if long else "up-close"
+                confirmation = (
+                    f"After C2 closed, an entry-timeframe candle closed {'above' if long else 'below'} "
+                    f"the open of the last {against} candle (CISD at {cisd_level:g})."
+                )
+                execution = ("Enter at that close (the next open); stop beyond C2, target the opposite "
+                             "C1 extreme. Minimum reward/risk checked at entry.")
+            else:
+                confirmation = "After C2 closed, a three-candle displacement gap confirmed on the entry timeframe."
+                execution = ("Enter the next open; stop beyond C2, target the opposite C1 extreme. "
+                             "Minimum reward/risk checked at entry.")
             evidence = GxtEvidence(
                 direction=direction, profile="bullish_sweep_reclaim" if long else "bearish_sweep_reclaim",
                 context_start=c1.time, context_end=known, confirmed_at=confirmed,
                 signal_bar_time=bar.time, swept_level=c1.low if long else c1.high,
                 stop_price=stop, target_price=target, gap_bottom=bottom, gap_top=top,
+                cisd_level=cisd_level, cisd_candle_time=cisd_time,
                 reference_symbols=divergent, opposed_close_symbols=opposed,
                 entry_session_ny=local.isoformat(),
                 steps=[
                     "Two adjacent, complete 4H candles on the 18:00 New York session grid.",
                     f"C2 swept only the prior {'low' if long else 'high'}, closed back inside C1 and closed {'up' if long else 'down'}.",
                     "Matched 4H sweep divergence: " + (", ".join(divergent) or "not required"),
-                    "After C2 closed, a three-candle displacement gap confirmed on the entry timeframe.",
-                    "Enter the next open; stop beyond C2, target the opposite C1 extreme. Minimum reward/risk checked at entry.",
+                    confirmation,
+                    execution,
                 ],
             )
             signals.append(GxtSignal(bisect_left(times, stamp), index, expiry, evidence))

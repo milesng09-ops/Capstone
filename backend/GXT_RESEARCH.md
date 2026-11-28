@@ -1,5 +1,29 @@
 # GXT research models
 
+## Entry trigger: CISD (28 Nov 2026)
+
+Both models now confirm the entry with a **CISD** on the entry timeframe by
+default (`gxt.entry_trigger = "cisd"`). This is the mechanical entry Miles
+described on the 28 Nov call: the old rules entered "from nowhere".
+
+- **Long:** keep a line at the open of the most recent down-close candle. Every
+  new down-close candle moves the line to its own open. The first candle that
+  closes above the line is the CISD; the trade fills at that close (the next
+  open). A short mirrors this with up-close candles. A doji moves nothing.
+- The line is seeded from C2's own candles. A close through it while C2 was
+  still forming happened before the 4H context existed, so that break is spent:
+  the scanner waits for a new opposite candle instead of chasing.
+- Touching the stop or target first, a data gap, `confirmation_bars`, or the
+  4H expiry ends the attempt. One attempt per setup.
+- Stop, target and reward/risk checks are unchanged.
+- Evidence records `cisd_level` and `cisd_candle_time`; the chart draws the
+  line from that candle to the candle that closed through it.
+
+The previous rules stay selectable: `"gap"` (three-candle displacement gap,
+reversal model only) and `"4h_open"` (blind entry at the new 4H open,
+continuation model only). Other combinations are rejected as invalid.
+Requests saved before this change and sent again now use CISD.
+
 ## Source-linked C2 continuation (v2)
 
 ### Massive quota fallback
@@ -39,7 +63,9 @@ Executable v2 subset:
    as an explicit ambiguity filter. A same-direction candle body is not required.
 3. Optionally require exact-time 1H sweep divergence on the comparison group.
    This is an additional research filter, not a claim of verified PSP.
-4. Enter the next 4H open, also the start of 1H C3. A future FVG is not required.
+4. Enter on the entry-timeframe CISD inside the new 4H candle (default; see
+   "Entry trigger" above), or with `entry_trigger = "4h_open"` the next 4H
+   open, also the start of 1H C3. A future FVG is not required.
    Stop beyond 1H C2, target the prior 4H extreme, apply configured reward/risk,
    fees, slippage, overlap, missing-history and holding rules. These exact
    execution choices are our research interpretation and need expert review.

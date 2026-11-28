@@ -425,6 +425,12 @@ class GxtSettings(BaseModel):
     direction: Literal["both", "long", "short"] = "both"
     entry_interval: Literal["1m", "2m", "3m", "5m", "15m", "30m", "1h"] | None = None
     sequence_model: Literal["legacy_gap", "c2_continuation"] = "legacy_gap"
+    #: How the entry is confirmed on the entry timeframe, for either model.
+    #: "cisd": the first close through the open of the last candle against the
+    #: trade (Miles's mechanical entry). "gap": the earlier three-candle
+    #: displacement-gap hypothesis (reversal model only). "4h_open": the
+    #: earlier blind entry at the new 4H open (continuation model only).
+    entry_trigger: Literal["cisd", "gap", "4h_open"] = "cisd"
     require_cross_asset: bool = True
     #: Scan only the Massive candles already stored here: no requests, so no
     #: waiting on the five-a-minute pace. Coverage is whatever has been loaded.
@@ -434,6 +440,14 @@ class GxtSettings(BaseModel):
     stop_buffer_ticks: int = Field(1, ge=1, le=100)
     minimum_reward_risk: float = Field(1.5, gt=0, le=20)
     ny_morning_only: bool = False
+
+    @model_validator(mode="after")
+    def _trigger_fits_model(self) -> "GxtSettings":
+        if self.entry_trigger == "gap" and self.sequence_model != "legacy_gap":
+            raise ValueError("The gap entry trigger belongs to the reversal (legacy_gap) model.")
+        if self.entry_trigger == "4h_open" and self.sequence_model != "c2_continuation":
+            raise ValueError("The 4H-open entry trigger belongs to the c2_continuation model.")
+        return self
 
 
 class GxtEvidence(BaseModel):
@@ -450,6 +464,10 @@ class GxtEvidence(BaseModel):
     target_price: float
     gap_bottom: float | None = None
     gap_top: float | None = None
+    #: The CISD line the entry candle closed through, and the open time of
+    #: the candle it was taken from. Both None for a gap-triggered entry.
+    cisd_level: float | None = None
+    cisd_candle_time: int | None = None
     reference_symbols: list[str]
     opposed_close_symbols: list[str]
     entry_session_ny: str

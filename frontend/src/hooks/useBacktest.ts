@@ -266,6 +266,10 @@ function showRun(queryClient: QueryClient, result: BacktestResult) {
   // panel open, so a run never lands somewhere the user has to go find.
   const workspace = useWorkspace.getState()
   workspace.setActiveBacktestId(result.id)
+  // Focus the run's first trade. Picking a trade narrows the chart to that
+  // trade's window (its candles may lie outside the live range), so the
+  // results panel's "Trade n of N" stepper is how the rest are reached.
+  workspace.selectTrade(result.trades?.[0]?.id ?? null)
   workspace.setShowTrades(true)
   workspace.setResultsOpen(true)
 }

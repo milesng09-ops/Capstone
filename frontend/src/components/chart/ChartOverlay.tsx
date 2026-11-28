@@ -732,6 +732,27 @@ export function ChartOverlay({
         ctx.restore()
       }
     }
+    if (gxtEvidence && gxtEvidence.cisd_level != null && gxtEvidence.cisd_candle_time != null) {
+      // The CISD line: from the opposite candle whose open it is to the
+      // candle that closed through it, which is where the entry was taken.
+      const from = xOfDrawing(gxtEvidence.cisd_candle_time)
+      const to = xOfDrawing(gxtEvidence.signal_bar_time)
+      const y = yOf(gxtEvidence.cisd_level)
+      if (from != null && to != null && y != null) {
+        ctx.save()
+        ctx.strokeStyle = palette.text
+        ctx.fillStyle = palette.text
+        ctx.globalAlpha = 0.9
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.moveTo(from, y)
+        ctx.lineTo(Math.max(to, from + 2), y)
+        ctx.stroke()
+        ctx.font = '10px ui-monospace, monospace'
+        ctx.fillText('CISD', from, y - 4)
+        ctx.restore()
+      }
+    }
     // The legend is the first thing a label can land on.
     const paintedLabels: LabelRect[] = legendClear
       ? [{ left: 0, top: 0, right: legendClear.right, bottom: legendClear.bottom }]

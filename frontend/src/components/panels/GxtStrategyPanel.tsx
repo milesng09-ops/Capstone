@@ -23,24 +23,24 @@ export function GxtStrategyPanel() {
   const { gxt, rules, search, testWindow } = state
   const sequenceModel = gxt.sequence_model ?? 'c2_continuation'
   const continuation = sequenceModel === 'c2_continuation'
+  // CISD is the default for both models; each keeps its older rule selectable.
+  const entryTrigger = gxt.entry_trigger ?? 'cisd'
+  const cisd = entryTrigger === 'cisd'
   const entryInterval = gxt.entry_interval ?? interval
   const supported = ['1m', '2m', '3m', '5m', '15m', '30m', '1h'].includes(entryInterval)
   const missingReference = gxt.require_cross_asset && symbols.length < 2
   const start =
     testWindow?.start_time ??
-    range.to - effectiveLookbackDays(search.lookbackDays, state.interval) * 86_400_000
+    range.to - effectiveLookbackDays(state.gxtLookbackDays, state.interval) * 86_400_000
   const end = testWindow?.end_time ?? range.to
 
   const submit = () => {
     const request = buildGxtRequest({
       primarySymbol: state.primarySymbol, symbols, interval,
-      rules, search, gxt: { ...gxt, sequence_model: sequenceModel }, rangeEnd: range.to, testWindow,
+      rules, search: { ...search, lookbackDays: state.gxtLookbackDays }, gxt: { ...gxt, sequence_model: sequenceModel }, rangeEnd: range.to, testWindow,
     })
-    run.mutate(request, { onSuccess: (result) => {
-      state.setActiveBacktestId(result.id)
-      state.setShowTrades(true)
-      state.setResultsOpen(true)
-    } })
+    // useRunBacktest puts the finished run on screen and focuses its first trade.
+    run.mutate(request)
   }
 
   return (
@@ -58,15 +58,25 @@ export function GxtStrategyPanel() {
             ? 'Scans only the Massive CME candles already stored here: no requests and no waiting, but only history the chart has loaded.'
             : "Fetches any missing history from Massive at its free-tier pace (5 requests a minute), so a long window can take minutes. If Massive refuses further requests, the run continues on the stored candles."}
         </p>
+        <Button size="sm" variant="secondary" disabled={run.isPending} onClick={state.loadGxtExampleWeek}>
+          Load example week · NQ / ES · July 6–12, 2026 UTC
+        </Button>
         <SelectField label="Sequence variant" value={sequenceModel}
           options={[{ value: 'c2_continuation', label: '4H continuation / 1H C2 (lesson subset)' },
             { value: 'legacy_gap', label: 'Legacy 4H reversal + new gap hypothesis' }]}
-          onChange={(sequence_model) => state.updateGxt({ sequence_model })} />
+          onChange={(sequence_model) => state.updateGxt({ sequence_model, entry_trigger: 'cisd' })} />
+        <SelectField label="Entry trigger" value={entryTrigger}
+          options={[{ value: 'cisd', label: 'CISD: close through the last opposite candle' },
+            continuation ? { value: '4h_open', label: 'New 4H open (no confirmation)' }
+              : { value: 'gap', label: 'Three-candle displacement gap' }]}
+          onChange={(entry_trigger) => state.updateGxt({ entry_trigger })} />
         {continuation ? <>
           <ol className="list-decimal space-y-1 pl-4 text-2xs text-muted-foreground">
             <li>Confirm a closed 1H C2 reversal in the final hour of the prior 4H candle.</li>
             <li>Optionally require a comparison market not to sweep at the same 1H timestamps.</li>
-            <li>Enter the new 4H open, which is the start of 1H C3. No new gap is required.</li>
+            {cisd
+              ? <li>In the new 4H candle, wait for an entry-timeframe close through the open of the last candle against the trade (CISD). Enter at that close.</li>
+              : <li>Enter the new 4H open, which is the start of 1H C3. No confirmation is required.</li>}
             <li>Research stop: beyond 1H C2. Research target: prior 4H extreme. Check reward/risk at entry.</li>
           </ol>
           <a className="block text-2xs text-primary underline" href="https://www.youtube.com/watch?v=BueHY7EFUx0&t=86" target="_blank" rel="noreferrer">Garrett: continuation sequence, 1:26</a>
@@ -75,8 +85,10 @@ export function GxtStrategyPanel() {
         <ol className="list-decimal space-y-1 pl-4 text-2xs text-muted-foreground">
           <li>Wait for C2 to sweep one side of C1 and close back inside, with its body pointing toward reversal.</li>
           <li>Optionally require another market not to sweep that side at the same 4H timestamps.</li>
-          <li>Wait for a new three-candle displacement gap on the chart timeframe after C2 closes.</li>
-          <li>Enter next open. Stop beyond C2; target the opposite C1 extreme. Skip insufficient reward/risk.</li>
+          {cisd
+            ? <li>After C2 closes, wait for an entry-timeframe close through the open of the last candle against the trade (CISD).</li>
+            : <li>Wait for a new three-candle displacement gap on the chart timeframe after C2 closes.</li>}
+          <li>Enter at that close (the next open). Stop beyond C2; target the opposite C1 extreme. Skip insufficient reward/risk.</li>
         </ol>}
         <p className="text-2xs text-muted-foreground">
           Trade {state.primarySymbol} on {entryInterval}; compare {symbols.filter(s => s !== state.primarySymbol).join(', ') || 'none'}.
@@ -102,10 +114,10 @@ export function GxtStrategyPanel() {
             onChange={(minimum_reward_risk) => state.updateGxt({ minimum_reward_risk })} />
           <NumberField label="Stop buffer (ticks)" value={gxt.stop_buffer_ticks} min={1} max={100}
             onChange={(stop_buffer_ticks) => state.updateGxt({ stop_buffer_ticks })} />
-          {!continuation && <NumberField label="Confirmation bars" value={gxt.confirmation_bars} min={3} max={240}
+          {(!continuation || cisd) && <NumberField label="Confirmation bars" value={gxt.confirmation_bars} min={3} max={240}
             onChange={(confirmation_bars) => state.updateGxt({ confirmation_bars })} />
           }
-          {!continuation && <NumberField label="Min body / range" value={gxt.minimum_body_fraction} min={0} max={1} step={0.05}
+          {!continuation && entryTrigger === 'gap' && <NumberField label="Min body / range" value={gxt.minimum_body_fraction} min={0} max={1} step={0.05}
             hint="Minimum middle-candle body fraction for the displacement gap."
             onChange={(minimum_body_fraction) => state.updateGxt({ minimum_body_fraction })} />}
         </div>
@@ -115,8 +127,8 @@ export function GxtStrategyPanel() {
             <CalendarRange size={12} /> Draw test window
           </Button>
           {testWindow ? <Button size="sm" variant="ghost" onClick={() => state.setTestWindow(null)}>Use lookback</Button> :
-            <NumberField label="Lookback days" value={search.lookbackDays} min={1} max={730}
-              onChange={(lookbackDays) => state.updateSearch({ lookbackDays })} />}
+            <NumberField label="Lookback days" value={state.gxtLookbackDays} min={1} max={730}
+              onChange={state.setGxtLookbackDays} />}
           <NumberField label="First signals to test" value={search.maximumMatches} min={1} max={25}
             hint="Earliest signals in time, including signals skipped at entry. Never ranked by their outcome."
             onChange={(maximumMatches) => state.updateSearch({ maximumMatches })} />

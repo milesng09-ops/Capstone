@@ -237,3 +237,20 @@ export const STARTING_EQUITY = 100
 export function cumulativeReturns(points: EquityPoint[]): EquityPoint[] {
   return points.map((point) => ({ ...point, equity: point.equity - STARTING_EQUITY }))
 }
+
+
+/**
+ * The trade's result in R: what it made, after fees and slippage, divided by
+ * what it risked (entry to stop). +2 means it made twice its risk, -1 is a
+ * full stop-out. Null when the trade has no usable stop.
+ */
+export function rMultiple(trade: Trade): number | null {
+  const riskPercent = (Math.abs(trade.entry_price - trade.stop_price) / trade.entry_price) * 100
+  if (!Number.isFinite(riskPercent) || riskPercent <= 0 || !trade.stop_price) return null
+  return trade.net_return / riskPercent
+}
+
+export function formatR(r: number | null): string {
+  if (r == null || !Number.isFinite(r)) return '--'
+  return `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`
+}

@@ -64,7 +64,14 @@ def test_continuation_requires_actual_1h_c2_sweep_and_matched_data():
     assert not signals(bars, sequence_model='c2_continuation')
 
 
+def old_trigger(settings):
+    """The pre-CISD entry each fixture was written for."""
+    return "4h_open" if settings.get("sequence_model") == "c2_continuation" else "gap"
+
+
 def signals(bars, refs=None, **settings):
+    # market() is the gap-hypothesis fixture; CISD has its own tests below.
+    settings.setdefault("entry_trigger", old_trigger(settings))
     return find_gxt_signals(
         bars, {"ES": reference(bars)} if refs is None else refs, interval="1h",
         settings=GxtSettings(**settings), tick_size=0.25,
@@ -141,7 +148,7 @@ def test_duplicate_timestamps_rejected():
 def test_warmup_profile_can_confirm_inside_window_but_never_before_it(start_hour, expected):
     bars = market()
     found, _ = find_gxt_signals(
-        bars, {"ES": reference(bars)}, interval="1h", settings=GxtSettings(),
+        bars, {"ES": reference(bars)}, interval="1h", settings=GxtSettings(entry_trigger="gap"),
         tick_size=0.25, start=BASE + start_hour * HOUR_MS, end=BASE + 14 * HOUR_MS,
     )
     assert len(found) == expected
@@ -152,7 +159,7 @@ def test_invalidation_during_warmup_still_blocks_entry():
     bars = market()
     bars[8] = bars[8].model_copy(update={"low": 90})
     found, stats = find_gxt_signals(
-        bars, {"ES": reference(bars)}, interval="1h", settings=GxtSettings(),
+        bars, {"ES": reference(bars)}, interval="1h", settings=GxtSettings(entry_trigger="gap"),
         tick_size=0.25, start=BASE + 10 * HOUR_MS, end=BASE + 14 * HOUR_MS,
     )
     assert not found
@@ -173,6 +180,7 @@ class FakeFeed:
 
 
 def request(**gxt):
+    gxt.setdefault("entry_trigger", old_trigger(gxt))
     return BacktestRequest(
         strategy="gxt_research", primary_symbol="NQ", symbols=["NQ", "ES"], interval="1h",
         selection=SelectionSpec(start_time=BASE, end_time=BASE+14*HOUR_MS),
@@ -312,3 +320,146 @@ async def test_weight_learning_cannot_masquerade_as_gxt():
     req.learning.enabled = True
     with pytest.raises(BacktestValidationError, match="does not train"):
         await BacktestService(FakeFeed()).run(req, "training")
+
+
+# ---- CISD entry: the first close through the open of the last opposite candle.
+
+def cisd_market(short=False):
+    """Miles's sequence (call of 28 Nov) on 1H bars, as a long.
+
+    C1 (bars 0-3) and C2 (bars 4-7) form the 4H sweep-and-reclaim. After C2
+    closes, two down-close candles each move the line down to their own open
+    (100.2, then 99.2); bar 10 closes above 99.2 and that close is the CISD.
+    """
+    rows = [(110, 140, 100, 110)] * 4 + [
+        (100, 101, 99.5, 100.5), (100.5, 101, 98, 99),        # last down-close in C2: open 100.5
+        (99, 100.4, 98.5, 100), (100, 100.45, 99.5, 100.2),   # no close above 100.5 inside C2
+        (100.2, 100.3, 99, 99.2), (99.2, 99.4, 98.6, 98.8),   # line moves to 100.2, then 99.2
+        (98.8, 99.9, 98.7, 99.6),                             # close 99.6 > 99.2: CISD
+        (99.6, 101, 99.5, 100.8), (100.8, 102, 100.5, 101.5), (101.5, 103, 101, 102.5),
+    ]
+    if short:
+        rows = [(200-o, 200-l, 200-h, 200-c) for o, h, l, c in rows]
+    return [Candle(symbol="NQ", time=BASE+i*HOUR_MS, open=o, high=h, low=l, close=c)
+            for i, (o, h, l, c) in enumerate(rows)]
+
+
+@pytest.mark.parametrize("short", [False, True])
+def test_cisd_enters_on_the_close_through_the_last_opposite_candle(short):
+    found = signals(cisd_market(short), entry_trigger="cisd")
+    assert len(found) == 1
+    e = found[0].evidence
+    assert e.direction == ("short" if short else "long")
+    assert e.signal_bar_time == BASE + 10 * HOUR_MS          # the candle that closed through
+    assert e.confirmed_at == BASE + 11 * HOUR_MS             # known at its close
+    # The line moved with each new opposite candle: not C2's 100.5, not 100.2.
+    assert e.cisd_level == (200 - 99.2 if short else 99.2)
+    assert e.cisd_candle_time == BASE + 9 * HOUR_MS
+    assert e.gap_bottom is None and e.gap_top is None
+    assert "CISD" in e.steps[3]
+
+
+def test_cisd_is_the_default_trigger():
+    assert GxtSettings().entry_trigger == "cisd"
+    assert signals(cisd_market(), entry_trigger="cisd") == find_gxt_signals(
+        cisd_market(), {"ES": reference(cisd_market())}, interval="1h", settings=GxtSettings(),
+        tick_size=0.25, start=BASE, end=BASE + 14 * HOUR_MS,
+    )[0]
+
+
+def test_cisd_is_causal():
+    bars = cisd_market()
+    assert not signals(bars[:10], entry_trigger="cisd")      # bar 10 has not closed yet
+    prefix = signals(bars[:11], entry_trigger="cisd")
+    assert prefix == signals(bars, entry_trigger="cisd")
+    changed = bars[:11] + [b.model_copy(update={"high": 139, "close": 130}) for b in bars[11:]]
+    assert signals(changed, entry_trigger="cisd") == prefix
+
+
+def test_cisd_without_a_close_through_never_enters():
+    bars = cisd_market()
+    # Bar 10 closes at 99.1, still below the 99.2 line: no change in state.
+    bars[10] = bars[10].model_copy(update={"close": 99.1, "high": 99.3})
+    bars = bars[:11]
+    assert not signals(bars, entry_trigger="cisd")
+
+
+def test_cisd_spent_inside_c2_is_not_chased_after_c2_closes():
+    bars = cisd_market()
+    # C2's last candle already closes above the 100.5 line, so that break
+    # happened before the 4H context existed. With no new down-close candle
+    # after C2, there is nothing left to break.
+    bars[7] = bars[7].model_copy(update={"close": 100.8, "high": 101})
+    rising = [(100.8, 101.5, 100.7, 101.4), (101.4, 102, 101.3, 101.9), (101.9, 103, 101.8, 102.8)]
+    bars = bars[:8] + [Candle(symbol="NQ", time=BASE+(8+i)*HOUR_MS, open=o, high=h, low=l, close=c)
+                       for i, (o, h, l, c) in enumerate(rising)]
+    assert not signals(bars, entry_trigger="cisd")
+
+
+def test_cisd_stop_or_target_before_the_close_cancels():
+    bars = cisd_market()
+    bars[9] = bars[9].model_copy(update={"low": 97.5})       # stop 97.75 trades first
+    assert not signals(bars, entry_trigger="cisd")
+
+
+@pytest.mark.asyncio
+async def test_cisd_trade_fills_at_the_cisd_close(isolated_db):
+    service = BacktestService(FakeFeed(cisd_market()))
+    result = await service.run(request(entry_trigger="cisd"), "cisd")
+    assert len(result.trades) == 1
+    trade = result.trades[0]
+    # Next open after the CISD candle == that candle's close (99.6).
+    assert (trade.entry_time, trade.entry_price) == (BASE + 11 * HOUR_MS, 99.6)
+    assert (trade.stop_price, trade.target_price) == (97.75, 140)
+    evidence = result.summary.gxt.evidence[trade.pattern_match_id]
+    assert evidence.cisd_level == 99.2
+
+
+def continuation_cisd_market(short=False):
+    """1H continuation setup followed by a CISD on 15m candles in the new 4H.
+
+    15m bars. The prior 4H (bars 0-15) ends with 1H C1 (bars 8-11) and 1H C2
+    (bars 12-15); C2 sweeps C1's low and closes back inside. The new 4H opens
+    at bar 16: two down-closes move the line to 103.8, bar 18 closes above it.
+    """
+    rows = ([(110, 140, 100, 112)] * 4 + [(112, 118, 108, 110)] * 4      # early hours of the 4H
+            + [(110, 110.5, 105, 106), (106, 109, 105, 105.5), (105.5, 107, 104, 105), (105, 108, 104, 104.5)]  # C1: low 104
+            + [(104, 104.5, 99.5, 100.5), (100.5, 104, 100, 103), (103, 105, 102.5, 104.5), (104.5, 106, 104, 105.5)]  # C2
+            + [(105.5, 105.8, 104, 104.2), (104.2, 104.4, 103.4, 103.8),   # line: 105.5, then 104.2
+               (103.8, 105.2, 103.7, 105),                               # close 105 > 104.2: CISD
+               (105, 107, 104.8, 106.5), (106.5, 108, 106, 107.5), (107.5, 109, 107, 108.5)])
+    if short:
+        rows = [(200-o, 200-l, 200-h, 200-c) for o, h, l, c in rows]
+    step = 15 * 60_000
+    return [Candle(symbol="NQ", time=BASE+i*step, open=o, high=h, low=l, close=c)
+            for i, (o, h, l, c) in enumerate(rows)]
+
+
+@pytest.mark.parametrize("short", [False, True])
+def test_continuation_waits_for_cisd_instead_of_the_blind_4h_open(short):
+    bars = continuation_cisd_market(short)
+    step = 15 * 60_000
+    run = lambda trigger: find_gxt_signals(
+        bars, {"ES": reference(bars)}, interval="15m",
+        settings=GxtSettings(sequence_model="c2_continuation", entry_trigger=trigger, require_cross_asset=False),
+        tick_size=0.25, start=BASE, end=bars[-1].time + step,
+    )[0]
+    blind = run("4h_open")
+    assert len(blind) == 1 and blind[0].evidence.confirmed_at == BASE + 16 * step
+    found = run("cisd")
+    assert len(found) == 1
+    e = found[0].evidence
+    assert e.direction == ("short" if short else "long")
+    assert e.signal_bar_time == BASE + 18 * step
+    assert e.confirmed_at == BASE + 19 * step
+    assert e.cisd_level == (200 - 104.2 if short else 104.2)
+    assert e.cisd_candle_time == BASE + 17 * step
+    assert e.stop_price == blind[0].evidence.stop_price          # stop still beyond 1H C2
+    assert any("CISD" in step_text for step_text in e.steps)
+
+
+def test_trigger_must_fit_its_model():
+    with pytest.raises(ValueError, match="gap"):
+        GxtSettings(sequence_model="c2_continuation", entry_trigger="gap")
+    with pytest.raises(ValueError, match="4H-open"):
+        GxtSettings(sequence_model="legacy_gap", entry_trigger="4h_open")

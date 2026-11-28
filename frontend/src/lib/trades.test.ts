@@ -14,9 +14,11 @@ import {
   cumulativeReturns,
   evidenceWindow,
   findMatch,
+  formatR,
   hasEvidence,
   hitTestPositions,
   positionBox,
+  rMultiple,
   tradesForSymbol,
   withinWindow,
 } from '@/lib/trades'
@@ -383,5 +385,21 @@ describe('collectEvidence: liquidity shelves', () => {
     // "nothing was detected" would be wrong for it.
     const evidence = collectEvidence(analysis({ liquidity_pools: [shelf()] }), window)
     expect(hasEvidence(evidence)).toBe(true)
+  })
+})
+
+describe('rMultiple', () => {
+  it('divides the net result by the entry-to-stop risk', () => {
+    // Long from 100, stop 98 (2% risk), net +4%: twice the risk.
+    expect(rMultiple(trade({ entry_price: 100, stop_price: 98, net_return: 4 }))).toBeCloseTo(2)
+    // A full stop-out on a short is -1R.
+    expect(rMultiple(trade({ direction: 'short', entry_price: 100, stop_price: 101, net_return: -1 }))).toBeCloseTo(-1)
+  })
+
+  it('is null without a usable stop, and formats with a sign', () => {
+    expect(rMultiple(trade({ entry_price: 100, stop_price: 100 }))).toBeNull()
+    expect(formatR(2)).toBe('+2.00R')
+    expect(formatR(-0.5)).toBe('-0.50R')
+    expect(formatR(null)).toBe('--')
   })
 })

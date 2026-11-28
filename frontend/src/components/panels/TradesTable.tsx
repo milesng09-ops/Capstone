@@ -14,6 +14,7 @@
 import { useTimeZone } from '@/store/workspace'
 import { Badge } from '@/components/ui/primitives'
 import { EXIT_REASON_LABELS, type Trade } from '@/types/backtest'
+import { formatR, rMultiple } from '@/lib/trades'
 import { cn } from '@/utils/cn'
 import { directionClass, formatForInterval, formatPercent, formatPrice } from '@/utils/format'
 
@@ -62,6 +63,7 @@ export function TradesTable({ trades, selectedId, onSelect, ruleBased = false, i
             <Th className="text-right">Entry px</Th>
             <Th className="text-right">Exit px</Th>
             <Th>Outcome</Th>
+            <Th className="text-right"><span title="Result over risk: net return divided by the entry-to-stop distance">R</span></Th>
             <Th className="text-right">Net</Th>
             <Th className="text-right">Bars</Th>
             <Th className="text-right">Match</Th>
@@ -124,6 +126,10 @@ export function TradesTable({ trades, selectedId, onSelect, ruleBased = false, i
                       </Badge>
                     )}
                   </div>
+                </Td>
+                <Td className={cn('numeric text-right font-semibold', directionClass(trade.net_return))}
+                  >
+                  {formatR(rMultiple(trade))}
                 </Td>
                 <Td className={cn('numeric text-right', directionClass(trade.net_return))}>
                   {formatPercent(trade.net_return)}

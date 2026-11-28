@@ -1,6 +1,8 @@
+import asyncio
+
 import pytest
 
-from app.database.repository import save_candles
+from app.database.repository import record_coverage, save_candles
 from app.models.domain import BarsResult
 from app.providers.base import ProviderRateLimitError
 from app.providers.quota_policy import cached_massive_on_limit
@@ -12,7 +14,6 @@ from test_gxt import BASE, HOUR_MS, FakeFeed, isolated_db, market, reference, re
 
 @pytest.mark.asyncio
 async def test_cache_only_request_does_not_queue_behind_a_waiting_chart():
-    import asyncio
     from app.providers.rate_limiter import SlidingWindowRateLimiter, RateLimitExceeded
     limiter = SlidingWindowRateLimiter(1, 60)
     async with limiter._lock:
@@ -163,3 +164,18 @@ async def test_cache_reader_excludes_forming_bar_and_aggregates_without_a_feed(i
     assert len(four_hour.bars) == 2
     assert four_hour.bars[0].high == 140
     await feed.close()
+
+@pytest.mark.asyncio
+async def test_historical_replay_reads_covered_data_during_chart_fetch(isolated_db, monkeypatch):
+    monkeypatch.setattr('app.services.candle_service.session_scope', gxt_service.session_scope)
+    with gxt_service.session_scope() as session:
+        save_candles(session, '1h', market(), 'massive')
+        record_coverage(session, 'NQ', '1h', BASE-48*HOUR_MS, BASE+48*HOUR_MS, 'massive')
+    feed = CandleService()
+    try:
+        async with feed._locks[('NQ', '1h')]:
+            result = await asyncio.wait_for(feed.get_bars('NQ', '1h', BASE, BASE+3*HOUR_MS), timeout=2)
+        assert result.provider == 'massive' and result.cached
+        assert result.bars == market()[:4]
+    finally:
+        await feed.close()

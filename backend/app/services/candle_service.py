@@ -412,10 +412,22 @@ class CandleService:
         )
 
         lock = self._locks[(instrument.symbol, store_interval)]
-        async with lock:
-            outcome = await self._ensure_cached(
-                instrument.symbol, store_interval, padded, force_refresh=force_refresh
+        # A slow fetch for today's tail must not block a settled historical
+        # window already covered in SQLite. Only writers need the series lock.
+        covered_while_busy = (
+            lock.locked() and not force_refresh and padded.end < fresh_horizon(store_interval)
+            and not await anyio.to_thread.run_sync(
+                self._compute_gaps, instrument.symbol, store_interval, padded, False
             )
+        )
+        if covered_while_busy:
+            provider = await anyio.to_thread.run_sync(self._cached_provider, instrument.symbol, store_interval)
+            outcome = _CacheOutcome(True, provider or self._preferred_provider(), None, "cached", False)
+        else:
+            async with lock:
+                outcome = await self._ensure_cached(
+                    instrument.symbol, store_interval, padded, force_refresh=force_refresh
+                )
 
         stored = await anyio.to_thread.run_sync(
             self._load_from_cache, instrument.symbol, store_interval, padded

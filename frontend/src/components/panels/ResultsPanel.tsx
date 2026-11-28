@@ -157,7 +157,7 @@ export function ResultsPanel() {
         </p>
       )}
 
-      <div className="flex min-h-[8rem] flex-1 flex-col gap-2 px-3 pb-3">
+      <div className="flex min-h-[8rem] flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3">
         {tab === 'equity' && <EquityCurve points={summary.equity_curve} />}
         {tab === 'trades' && (
           <>
@@ -176,6 +176,9 @@ export function ResultsPanel() {
              * paragraphs, and in a short results pane it otherwise pushed
              * the table out of the panel and over the status bar.
              */}
+            {result.trades.length > 0 && (
+              <TradeStepper trades={result.trades} selectedId={selectedTradeId} onSelect={selectTrade} />
+            )}
             {selectedTrade && (
               <div className="max-h-[45%] shrink-0 overflow-y-auto">
                 {summary.gxt ? <GxtTradeEvidence trade={selectedTrade}
@@ -186,7 +189,7 @@ export function ResultsPanel() {
                 />}
               </div>
             )}
-            {!(summary.gxt && result.trades.length === 0) && <div className="min-h-0 flex-1">
+            {!(summary.gxt && result.trades.length === 0) && <div className="min-h-24 flex-1">
               <TradesTable
                 ruleBased={Boolean(summary.gxt)}
                 trades={result.trades}
@@ -590,5 +593,33 @@ function Section({ title, items }: { title: string; items: string[] }) {
         ))}
       </ul>
     </section>
+  )
+}
+
+
+/**
+ * "Trade 2 of 4" with previous / next. Picking a trade moves the chart to
+ * that trade's own window, so without this the other trades of a run look
+ * missing: they are only off-screen.
+ */
+function TradeStepper({ trades, selectedId, onSelect }: {
+  trades: BacktestResult['trades']
+  selectedId: string | null
+  onSelect: (id: string | null) => void
+}) {
+  const index = trades.findIndex((trade) => trade.id === selectedId)
+  const go = (next: number) => onSelect(trades[(next + trades.length) % trades.length].id)
+  return (
+    <div className="flex shrink-0 items-center gap-2 text-2xs" role="group" aria-label="Step through trades">
+      <button type="button" className="rounded border border-border px-1.5 py-0.5 hover:bg-muted"
+        aria-label="Previous trade" onClick={() => go(index < 0 ? trades.length - 1 : index - 1)}>‹</button>
+      <span className="numeric">
+        {index < 0 ? `${trades.length} trade${trades.length === 1 ? '' : 's'}` : `Trade ${index + 1} of ${trades.length}`}
+      </span>
+      <button type="button" className="rounded border border-border px-1.5 py-0.5 hover:bg-muted"
+        aria-label="Next trade" onClick={() => go(index < 0 ? 0 : index + 1)}>›</button>
+      {index >= 0 && <button type="button" className="text-muted-foreground underline"
+        onClick={() => onSelect(null)}>Show all on the live chart</button>}
+    </div>
   )
 }

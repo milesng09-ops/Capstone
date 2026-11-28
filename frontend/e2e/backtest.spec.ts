@@ -40,7 +40,8 @@ test.beforeEach(async ({ page }) => {
     localStorage.setItem('mrl.workspace', JSON.stringify({ version: 4, state: {
       strategy: 'gxt_research', primarySymbol: 'NQ', compareSymbols: ['ES'],
       interval: '1h', rangeDays: 7, resultsOpen: true, sidePanel: 'strategy',
-      gxt: { sequence_model: 'legacy_gap', direction: 'both', require_cross_asset: true, confirmation_bars: 12,
+      // The fixture markets were drawn for the pre-CISD entry rules.
+      gxt: { sequence_model: 'legacy_gap', entry_trigger: 'gap', direction: 'both', require_cross_asset: true, confirmation_bars: 12,
         minimum_body_fraction: 0.5, stop_buffer_ticks: 1, minimum_reward_risk: 1.5, ny_morning_only: false },
       testWindow: { start_time: start, end_time: end },
     } }))
@@ -59,9 +60,15 @@ test('GXT submits, simulates, saves and displays a warmup-context trade', async 
   expect(result.trades[0].target_price).toBe(140)
   const row = page.getByRole('row').filter({ hasText: 'NQ' })
   await expect(row).toHaveCount(1)
-  await row.click()
   await expect(row).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('GXT research · #1 long NQ')).toBeVisible()
+  // The run's trades are reachable from the stepper, and results read in R.
+  await expect(page.getByText('Trade 1 of 1')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Next trade' })).toBeInViewport()
+  await expect(page.getByText(/^Result [+-]\d+\.\d{2}R/)).toBeVisible()
+  await page.getByRole('button', { name: 'Show all on the live chart' }).click()
+  await expect(row).toHaveAttribute('aria-selected', 'false')
+  await expect(page.getByText('1 trade', { exact: true })).toBeVisible()
   // A mounted canvas can still be completely blank; inspect the actual
   // painted pixels, not just its CSS size or the trade table.
   await expect.poll(() => page.locator(OVERLAY).first().evaluate(canvas => {
@@ -77,15 +84,13 @@ test('GXT submits, simulates, saves and displays a warmup-context trade', async 
 test('selecting an old trade loads its candles outside the live chart range', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Backtest GXT research' }).click()
-  const row = page.getByRole('row').filter({ hasText: 'NQ' })
-  await expect(row).toHaveCount(1)
   const historicalBars = page.waitForResponse(r => {
     const url = new URL(r.url())
     return url.pathname === '/api/bars' && Number(url.searchParams.get('from')) < BASE + 11 * HOUR
       && Number(url.searchParams.get('to')) > BASE + 12 * HOUR
   })
-  await row.click()
+  await page.getByRole('button', { name: 'Backtest GXT research' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'NQ' })).toHaveAttribute('aria-selected', 'true')
   expect((await (await historicalBars).json()).bars.length).toBeGreaterThan(0)
   await expect(page.locator(OVERLAY).first()).toBeVisible()
   await expect(page.getByText('GXT research · #1 long NQ')).toBeVisible()
@@ -107,6 +112,7 @@ test('source-linked continuation trades at the 4H open and displays its lesson e
     persisted.state.primarySymbol = 'YM'
     persisted.state.testWindow = { start_time: start, end_time: end }
     persisted.state.gxt.sequence_model = 'c2_continuation'
+    persisted.state.gxt.entry_trigger = '4h_open'
     localStorage.setItem('mrl.workspace', JSON.stringify(persisted))
   }, { start: BASE, end: BASE+6*HOUR })
   await page.goto('/')
@@ -118,7 +124,7 @@ test('source-linked continuation trades at the 4H open and displays its lesson e
   expect(run.summary.gxt.version).toBe('gxt-c2-continuation-v2')
   expect(run.trades).toHaveLength(1)
   expect(run.trades[0].entry_time).toBe(BASE+4*HOUR)
-  await page.locator('tr[title="Show this trade on the chart"]').filter({ hasText: 'YM' }).click()
+  await expect(page.locator('tr[title="Show this trade on the chart"]').filter({ hasText: 'YM' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('GXT research · #1 long YM')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Garrett lesson at the rule timestamp' })).toHaveCount(2)
   await page.screenshot({ path: 'test-results/gxt-continuation-trade.png' })

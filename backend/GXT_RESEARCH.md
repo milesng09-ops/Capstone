@@ -19,6 +19,16 @@ described on the 28 Nov call: the old rules entered "from nowhere".
 - Evidence records `cisd_level` and `cisd_candle_time`; the chart draws the
   line from that candle to the candle that closed through it.
 
+**Two-stage SMT** (with CISD, on by default: `gxt.require_entry_smt`). Stage
+one is the 4H/1H sweep a comparison market did not join (`require_cross_asset`).
+Stage two looks at the entry-timeframe candles from the start of C2 up to the
+CISD candle and needs at least one valid swing SMT (both anchors are swings on
+both markets, or a fair-value-gap edge) with the trade's bias: bullish at lows
+for a long, bearish at highs for a short. It must be confirmed by the CISD
+candle. Swing width is `entry_smt_strength` (default 1). A CISD without it
+rejects the setup (`no_entry_smt`); no later CISD is tried. This reading of
+"two-stage" was chosen on 28 Nov and still needs Miles's confirmation.
+
 The previous rules stay selectable: `"gap"` (three-candle displacement gap,
 reversal model only) and `"4h_open"` (blind entry at the new 4H open,
 continuation model only). Other combinations are rejected as invalid.

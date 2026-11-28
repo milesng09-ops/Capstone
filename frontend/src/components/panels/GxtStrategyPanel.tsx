@@ -70,6 +70,10 @@ export function GxtStrategyPanel() {
             continuation ? { value: '4h_open', label: 'New 4H open (no confirmation)' }
               : { value: 'gap', label: 'Three-candle displacement gap' }]}
           onChange={(entry_trigger) => state.updateGxt({ entry_trigger })} />
+        {cisd && <ToggleField label="Two-stage SMT (entry-timeframe SMT before the CISD)"
+          checked={gxt.require_entry_smt ?? true}
+          hint="Stage one is the 4H/1H sweep a comparison market did not join. Stage two needs a swing SMT on the entry timeframe with the trade's bias, confirmed by the CISD candle."
+          onChange={(require_entry_smt) => state.updateGxt({ require_entry_smt })} />}
         {continuation ? <>
           <ol className="list-decimal space-y-1 pl-4 text-2xs text-muted-foreground">
             <li>Confirm a closed 1H C2 reversal in the final hour of the prior 4H candle.</li>

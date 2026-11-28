@@ -238,6 +238,9 @@ export interface GxtSettings {
   sequence_model?: 'legacy_gap' | 'c2_continuation'
   /** Reversal entry: close through the last opposite candle's open (CISD), or the older gap rule. */
   entry_trigger?: 'cisd' | 'gap' | '4h_open'
+  /** Two-stage SMT, stage two: an entry-timeframe swing SMT before the CISD (default on). */
+  require_entry_smt?: boolean
+  entry_smt_strength?: number
   entry_interval?: '1m' | '2m' | '3m' | '5m' | '15m' | '30m' | '1h' | null
   /** Scan stored Massive candles only: instant, but limited to what was loaded. */
   use_cached_data_only?: boolean
@@ -273,6 +276,9 @@ export interface GxtEvidence {
   /** The CISD line the entry candle closed through, and that candle's open time. */
   cisd_level?: number | null
   cisd_candle_time?: number | null
+  entry_smt_symbols?: string[]
+  entry_smt_start_time?: number | null
+  entry_smt_end_time?: number | null
   reference_symbols: string[]
   opposed_close_symbols: string[]
   entry_session_ny: string

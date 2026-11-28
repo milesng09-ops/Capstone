@@ -431,6 +431,13 @@ class GxtSettings(BaseModel):
     #: displacement-gap hypothesis (reversal model only). "4h_open": the
     #: earlier blind entry at the new 4H open (continuation model only).
     entry_trigger: Literal["cisd", "gap", "4h_open"] = "cisd"
+    #: Two-stage SMT: stage one is the 4H/1H sweep a comparison market did
+    #: not join (require_cross_asset); stage two, required here, is a valid
+    #: entry-timeframe swing SMT with the trade's bias, confirmed by the CISD
+    #: candle. Applies to the CISD trigger only.
+    require_entry_smt: bool = True
+    #: Candles either side that make an entry-timeframe swing for stage two.
+    entry_smt_strength: int = Field(1, ge=1, le=10)
     require_cross_asset: bool = True
     #: Scan only the Massive candles already stored here: no requests, so no
     #: waiting on the five-a-minute pace. Coverage is whatever has been loaded.
@@ -468,6 +475,11 @@ class GxtEvidence(BaseModel):
     #: the candle it was taken from. Both None for a gap-triggered entry.
     cisd_level: float | None = None
     cisd_candle_time: int | None = None
+    #: Stage two of the two-stage SMT: the comparison markets that diverged on
+    #: the entry timeframe, and the earliest divergence's two swing times.
+    entry_smt_symbols: list[str] = Field(default_factory=list)
+    entry_smt_start_time: int | None = None
+    entry_smt_end_time: int | None = None
     reference_symbols: list[str]
     opposed_close_symbols: list[str]
     entry_session_ny: str

@@ -18,6 +18,9 @@ export function GxtTradeEvidence({ trade, evidence }: { trade: Trade; evidence?:
           {evidence.gap_bottom != null && evidence.gap_top != null && <>; confirmation gap{' '}
             {formatPrice(evidence.gap_bottom)}–{formatPrice(evidence.gap_top)}</>}
           {evidence.cisd_level != null && <>; CISD line {formatPrice(evidence.cisd_level)}</>}.</p>
+        {evidence.entry_smt_symbols && evidence.entry_smt_symbols.length > 0 && evidence.entry_smt_start_time != null
+          && evidence.entry_smt_end_time != null && <p>Entry-timeframe SMT with {evidence.entry_smt_symbols.join(', ')}:
+          {' '}swings {formatDateTime(evidence.entry_smt_start_time)} → {formatDateTime(evidence.entry_smt_end_time)}.</p>}
         {evidence.source_links?.map(link => <a key={link} href={link} target="_blank" rel="noreferrer"
           className="block text-primary underline">Garrett lesson at the rule timestamp</a>)}
         <p>Entry {formatPrice(trade.entry_price)} · Stop {formatPrice(trade.stop_price)} · Target {formatPrice(trade.target_price)}</p>

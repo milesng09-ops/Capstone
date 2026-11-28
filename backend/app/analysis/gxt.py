@@ -14,6 +14,8 @@ from datetime import datetime
 from math import isfinite
 from zoneinfo import ZoneInfo
 
+from app.analysis.smt import find_smt_divergences
+from app.analysis.structure import find_swing_points
 from app.models.domain import Candle
 from app.models.schemas import GxtEvidence, GxtSettings
 from app.services.aggregation_service import bucket_start
@@ -136,6 +138,7 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
         target = previous.high if long else previous.low
         expiry = boundary + FOUR_HOURS
         cisd_level = cisd_time = None
+        smt_symbols, smt_start, smt_end = [], None, None
         if settings.entry_trigger == 'cisd':
             # Execution waits for the entry-timeframe CISD inside the new 4H
             # candle instead of buying or selling its open blind.
@@ -146,6 +149,13 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
                 stats['profiles_without_entry'] += 1
                 continue
             signal_index, cisd_level, cisd_time = found
+            if settings.require_entry_smt:
+                smt = _entry_smt(candles, references, seed_from=c2.time, signal_index=signal_index,
+                                 long=long, strength=settings.entry_smt_strength)
+                if smt is None:
+                    stats['no_entry_smt'] += 1
+                    continue
+                smt_symbols, smt_start, smt_end = smt
             confirmed = candles[signal_index].time + step
         else:
             signal_index, confirmed = first - 1, boundary
@@ -171,6 +181,7 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
             context_start=stamp, context_end=boundary, confirmed_at=confirmed,
             signal_bar_time=candles[signal_index].time, swept_level=c1.low if long else c1.high,
             stop_price=stop, target_price=target, cisd_level=cisd_level, cisd_candle_time=cisd_time,
+            entry_smt_symbols=smt_symbols, entry_smt_start_time=smt_start, entry_smt_end_time=smt_end,
             reference_symbols=divergent, opposed_close_symbols=opposed,
             entry_session_ny=local.isoformat(),
             source_links=['https://www.youtube.com/watch?v=BueHY7EFUx0&t=86',
@@ -234,6 +245,43 @@ def _cisd_step(bar: Candle, long: bool, level: float | None, level_time: int | N
     if bar.close < bar.open if long else bar.close > bar.open:
         level, level_time = bar.open, bar.time
     return level, level_time
+
+
+def _entry_smt(candles, references, *, seed_from, signal_index, long, strength):
+    """Stage two of the two-stage SMT: a swing SMT on the entry timeframe.
+
+    Stage one is the 4H/1H sweep that a comparison market did not join.
+    Stage two looks at the entry-timeframe candles from the start of C2 up to
+    the CISD candle, on the primary and on each comparison market, and needs
+    at least one *valid* divergence with the trade's bias -- bullish at lows
+    for a long, bearish at highs for a short.  Swings are found on that
+    window alone and must be confirmed by the CISD candle, so nothing after
+    the entry is ever read.  Returns (symbols, start time, end time) of the
+    earliest-confirmed divergence per symbol, or None.
+    """
+    times = [bar.time for bar in candles]
+    window = candles[bisect_left(times, seed_from):signal_index + 1]
+    if len(window) < 2 * strength + 1:
+        return None
+    cutoff = candles[signal_index].time
+    kind, bias = ("low", "bullish") if long else ("high", "bearish")
+    primary_swings = find_swing_points(window, strength=strength)
+    found = []
+    for symbol, bars in references.items():
+        ref_window = [bar for bar in bars if window[0].time <= bar.time <= cutoff]
+        divergences = [
+            d for d in find_smt_divergences(
+                window, primary_swings, ref_window, find_swing_points(ref_window, strength=strength),
+            )
+            if d.kind == kind and d.bias == bias and d.confirmed_time <= cutoff
+        ]
+        if divergences:
+            first = min(divergences, key=lambda d: d.confirmed_time)
+            found.append((symbol, first.start_time, first.end_time))
+    if not found:
+        return None
+    first = min(found, key=lambda item: item[2])
+    return [symbol for symbol, _, _ in found], first[1], first[2]
 
 
 def find_gxt_signals(
@@ -322,12 +370,22 @@ def find_gxt_signals(
                 stats["invalidated_before_confirmation"] += 1
                 break
             bottom = top = cisd_level = cisd_time = None
+            smt_symbols, smt_start, smt_end = [], None, None
             if cisd:
                 broken = level is not None and _closes_through(bar, level, long)
                 cisd_level, cisd_time = level, level_time
                 level, level_time = _cisd_step(bar, long, level, level_time)
                 if not broken:
                     continue
+                if settings.require_entry_smt:
+                    smt = _entry_smt(candles, references, seed_from=stamp, signal_index=index,
+                                     long=long, strength=settings.entry_smt_strength)
+                    if smt is None:
+                        # One attempt per setup: a CISD without its SMT is not
+                        # replaced by a later, better-looking one.
+                        stats["no_entry_smt"] += 1
+                        break
+                    smt_symbols, smt_start, smt_end = smt
             else:
                 if index < first + 2:
                     continue
@@ -366,6 +424,7 @@ def find_gxt_signals(
                 signal_bar_time=bar.time, swept_level=c1.low if long else c1.high,
                 stop_price=stop, target_price=target, gap_bottom=bottom, gap_top=top,
                 cisd_level=cisd_level, cisd_candle_time=cisd_time,
+                entry_smt_symbols=smt_symbols, entry_smt_start_time=smt_start, entry_smt_end_time=smt_end,
                 reference_symbols=divergent, opposed_close_symbols=opposed,
                 entry_session_ny=local.isoformat(),
                 steps=[

@@ -72,6 +72,8 @@ def old_trigger(settings):
 def signals(bars, refs=None, **settings):
     # market() is the gap-hypothesis fixture; CISD has its own tests below.
     settings.setdefault("entry_trigger", old_trigger(settings))
+    # The flat ES fixture can never form a swing SMT; stage two has its own tests.
+    settings.setdefault("require_entry_smt", False)
     return find_gxt_signals(
         bars, {"ES": reference(bars)} if refs is None else refs, interval="1h",
         settings=GxtSettings(**settings), tick_size=0.25,
@@ -181,6 +183,7 @@ class FakeFeed:
 
 def request(**gxt):
     gxt.setdefault("entry_trigger", old_trigger(gxt))
+    gxt.setdefault("require_entry_smt", False)
     return BacktestRequest(
         strategy="gxt_research", primary_symbol="NQ", symbols=["NQ", "ES"], interval="1h",
         selection=SelectionSpec(start_time=BASE, end_time=BASE+14*HOUR_MS),
@@ -362,7 +365,8 @@ def test_cisd_enters_on_the_close_through_the_last_opposite_candle(short):
 def test_cisd_is_the_default_trigger():
     assert GxtSettings().entry_trigger == "cisd"
     assert signals(cisd_market(), entry_trigger="cisd") == find_gxt_signals(
-        cisd_market(), {"ES": reference(cisd_market())}, interval="1h", settings=GxtSettings(),
+        cisd_market(), {"ES": reference(cisd_market())}, interval="1h",
+        settings=GxtSettings(require_entry_smt=False),
         tick_size=0.25, start=BASE, end=BASE + 14 * HOUR_MS,
     )[0]
 
@@ -441,7 +445,8 @@ def test_continuation_waits_for_cisd_instead_of_the_blind_4h_open(short):
     step = 15 * 60_000
     run = lambda trigger: find_gxt_signals(
         bars, {"ES": reference(bars)}, interval="15m",
-        settings=GxtSettings(sequence_model="c2_continuation", entry_trigger=trigger, require_cross_asset=False),
+        settings=GxtSettings(sequence_model="c2_continuation", entry_trigger=trigger,
+                             require_cross_asset=False, require_entry_smt=False),
         tick_size=0.25, start=BASE, end=bars[-1].time + step,
     )[0]
     blind = run("4h_open")
@@ -463,3 +468,43 @@ def test_trigger_must_fit_its_model():
         GxtSettings(sequence_model="c2_continuation", entry_trigger="gap")
     with pytest.raises(ValueError, match="4H-open"):
         GxtSettings(sequence_model="legacy_gap", entry_trigger="4h_open")
+
+
+# ---- Two-stage SMT, stage two: a valid entry-timeframe swing SMT before the CISD.
+
+def smt_reference(bars, short=False):
+    """ES that joins neither the 4H sweep (stage one) nor NQ's entry-timeframe
+    low: NQ's second swing low (bar 9) holds above its first (bar 5) while ES
+    breaks lower at the same hours -- a bullish swing SMT."""
+    lows = {4: 199, 5: 196, 6: 198, 7: 199, 8: 198, 9: 195, 10: 197}
+    out = []
+    for i, b in enumerate(reference(bars)):
+        low = lows.get(i, b.low)
+        bar = b.model_copy(update={"low": low})
+        if short:
+            bar = bar.model_copy(update={"open": 400 - b.open, "close": 400 - b.close,
+                                         "high": 400 - low, "low": 400 - b.high})
+        out.append(bar)
+    return out
+
+
+@pytest.mark.parametrize("short", [False, True])
+def test_entry_smt_is_required_before_the_cisd(short):
+    bars = cisd_market(short)
+    found = signals(bars, {"ES": smt_reference(bars, short)}, entry_trigger="cisd", require_entry_smt=True)
+    assert len(found) == 1
+    e = found[0].evidence
+    assert e.entry_smt_symbols == ["ES"]
+    assert (e.entry_smt_start_time, e.entry_smt_end_time) == (BASE + 5 * HOUR_MS, BASE + 9 * HOUR_MS)
+    assert e.entry_smt_end_time < e.confirmed_at
+
+
+def test_cisd_without_entry_smt_is_rejected_once():
+    bars = cisd_market()
+    found, stats = find_gxt_signals(
+        bars, {"ES": reference(bars)}, interval="1h", settings=GxtSettings(require_entry_smt=True),
+        tick_size=0.25, start=BASE, end=BASE + 14 * HOUR_MS,
+    )
+    assert not found
+    assert stats["no_entry_smt"] == 1
+    assert GxtSettings().require_entry_smt is True

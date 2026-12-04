@@ -9,7 +9,7 @@ way it fails is misleading: `pytest` collects most of the suite fine and only
 `ModuleNotFoundError: No module named 'sqlalchemy'`. That reads like two
 broken test files rather than the wrong interpreter, and a run that reports
 "84 passed" alongside those errors looks close enough to green to wave
-through. The real suite is 695 tests.
+through. The real suite is 779 tests.
 
 ```bash
 cd backend && .venv/Scripts/python.exe -m pytest tests -q
@@ -27,7 +27,7 @@ cd frontend && npm run test
 ```
 
 `npm run typecheck` runs `tsc --noEmit`; `npm run dev` starts Vite. The suite
-is 768 tests across 39 files.
+is 862 tests across 43 files.
 
 ## Running the browser tests
 
@@ -35,7 +35,7 @@ is 768 tests across 39 files.
 cd frontend && npm run test:e2e
 ```
 
-Thirty-one Playwright tests in `frontend/e2e/`, separate from the vitest suite
+One hundred and seven Playwright tests in `frontend/e2e/`, separate from the vitest suite
 because they answer a question vitest structurally cannot. **jsdom computes no
 layout**: every element has a zero-sized box, so nothing there can tell
 whether a surface covers its pane or a menu fits on the screen — and both of
@@ -49,9 +49,12 @@ the bugs that have reached the user were exactly that.
   that unlink the charts had nowhere to be.
 
 So the assertions there are about size, position and containment. They need
-no backend and no provider key — the API is stubbed in `e2e/fixtures.ts`, and
-the bars are a fixed-seed walk so the chart is the same on every run.
-Playwright starts its own Vite on port 5199; the first run needs
+no provider key — the API is stubbed in `e2e/fixtures.ts`, and the bars are a
+fixed-seed walk so the chart is the same on every run. They do need a backend,
+though an offline one: the GXT specs in `e2e/backtest.spec.ts` run the real
+scanner against the fixture backend `backend/tests/e2e_app.py`, which
+Playwright starts on `127.0.0.1:8199` with `backend/.venv` (or `E2E_PYTHON`),
+next to its own Vite on port 5199; the first run needs
 `npx playwright install chromium`.
 
 Both suites and the typecheck also run in GitHub Actions on every push to

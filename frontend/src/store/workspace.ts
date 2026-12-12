@@ -945,7 +945,7 @@ export const useWorkspace = create<WorkspaceState>()(
       loadGxtExampleWeek: () => set((state) => ({
         primarySymbol: 'NQ', compareSymbols: ['ES'], interval: '1h', rangeDays: 7,
         intervalOverrides: {}, selection: null, selectedTradeId: null, activeBacktestId: null,
-        gxt: { ...DEFAULT_GXT_SETTINGS, sequence_model: 'c2_continuation' },
+        gxt: { ...DEFAULT_GXT_SETTINGS, sequence_model: 'c2_continuation', entry_trigger: '4h_open', require_rulebook_etf: false, entry_interval: '1h' },
         testWindow: { start_time: Date.UTC(2026, 6, 6), end_time: Date.UTC(2026, 6, 13) },
         // Only the execution settings used by this example need to change.
         rules: { ...state.rules, maximum_holding_bars: 24, slippage_percent: 0.01,

@@ -235,6 +235,7 @@ export interface LearnedWeightsSummary {
 export type StrategyKind = 'pattern' | 'gxt_research'
 
 export interface GxtSettings {
+  require_rulebook_etf?: boolean
   sequence_model?: 'legacy_gap' | 'c2_continuation'
   /** Reversal entry: close through the last opposite candle's open (CISD), or the older gap rule. */
   entry_trigger?: 'cisd' | 'gap' | '4h_open'
@@ -254,6 +255,7 @@ export interface GxtSettings {
 }
 
 export const DEFAULT_GXT_SETTINGS: GxtSettings = {
+  require_rulebook_etf: true, entry_interval: '5m',
   direction: 'both', require_cross_asset: true, confirmation_bars: 12,
   minimum_body_fraction: 0.5, stop_buffer_ticks: 1, minimum_reward_risk: 1.5,
   ny_morning_only: false,

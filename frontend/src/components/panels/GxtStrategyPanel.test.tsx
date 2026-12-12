@@ -35,7 +35,7 @@ describe('GXT research workflow', () => {
   })
   it('uses the primary pane interval when charts are unlinked', () => {
     useWorkspace.setState({
-      interval: '4h', intervalOverrides: { NQ: '5m' },
+      interval: '4h', gxt: { ...DEFAULT_GXT_SETTINGS, entry_interval: null }, intervalOverrides: { NQ: '5m' },
       chartSync: { ...useWorkspace.getState().chartSync, interval: false },
     })
     render(<GxtStrategyPanel />)

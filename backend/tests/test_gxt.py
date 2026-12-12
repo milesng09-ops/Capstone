@@ -238,6 +238,14 @@ async def test_continuation_simulates_and_reloads_real_trade(short, isolated_db)
 
 
 @pytest.mark.asyncio
+async def test_rulebook_rejects_hourly_fills_before_fetch():
+    req = request(require_rulebook_etf=True, entry_interval="1h")
+    req.interval = "5m"
+    with pytest.raises(BacktestValidationError, match="rulebook execution"):
+        await BacktestService(FakeFeed()).run(req, "rulebook-etf")
+
+
+@pytest.mark.asyncio
 async def test_explicit_execution_interval_overrides_display_chart(isolated_db):
     class CheckingFeed(FakeFeed):
         async def get_series_for_analysis(self, symbol, interval, start, end):

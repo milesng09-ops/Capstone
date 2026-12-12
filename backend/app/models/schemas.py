@@ -438,6 +438,7 @@ class GxtSettings(BaseModel):
     require_entry_smt: bool = True
     #: Candles either side that make an entry-timeframe swing for stage two.
     entry_smt_strength: int = Field(1, ge=1, le=10)
+    require_rulebook_etf: bool = False  # Historical research configurations can use coarser fills.
     require_cross_asset: bool = True
     #: Scan only the Massive candles already stored here: no requests, so no
     #: waiting on the five-a-minute pace. Coverage is whatever has been loaded.

@@ -42,6 +42,8 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
     if request.gxt.entry_interval is not None:
         request = request.model_copy(update={"interval": request.gxt.entry_interval})
 
+    if request.gxt.require_rulebook_etf and request.interval not in {"1m", "3m", "5m"}:
+        raise BacktestValidationError("GXT rulebook execution requires 1m, 3m or 5m candles.")
     if request.interval not in ALLOWED_INTERVALS:
         raise BacktestValidationError("GXT research requires 1m, 2m, 3m, 5m, 15m, 30m or 1h candles.")
     if request.learning.enabled:

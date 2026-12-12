@@ -34,6 +34,8 @@ reversal model only) and `"4h_open"` (blind entry at the new 4H open,
 continuation model only). Other combinations are rejected as invalid.
 Requests saved before this change and sent again now use CISD.
 
+The [owner-supplied rulebook](research/GXT_RULEBOOK.md) defines the intended framework, execution timeframes, asset selection, triggers and outstanding definitions.
+
 ## Source-linked C2 continuation (v2)
 
 ### Massive quota fallback

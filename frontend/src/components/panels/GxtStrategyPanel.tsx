@@ -7,6 +7,13 @@ import { buildGxtRequest, effectiveLookbackDays, useRunBacktest } from '@/hooks/
 import { useChartRange } from '@/hooks/useChartRange'
 import { useChartedSymbols, useSymbolInterval, useTimeZone, useWorkspace } from '@/store/workspace'
 import { formatDateTime } from '@/utils/format'
+import type { GxtKillzone } from '@/types/backtest'
+
+/** The named windows of app.analysis.sessions, New York time. */
+const KILLZONES: [GxtKillzone, string][] = [
+  ['asia', 'Asia 20:00–00:00'], ['london', 'London 02:00–05:00'],
+  ['new_york_am', 'New York AM 07:00–10:00'], ['new_york_pm', 'New York PM 13:30–16:00'],
+]
 
 export function GxtStrategyPanel() {
   useTimeZone()
@@ -120,6 +127,28 @@ export function GxtStrategyPanel() {
           onChange={(require_cross_asset) => state.updateGxt({ require_cross_asset })} />
         <ToggleField label="Entries only 09:30–11:00 New York" checked={gxt.ny_morning_only}
           onChange={(ny_morning_only) => state.updateGxt({ ny_morning_only })} />
+        <p className="pt-1 text-2xs font-semibold">From the GXT notes (off unless switched on)</p>
+        <SelectField label="Target" value={gxt.target_mode ?? 'setup'}
+          options={[{ value: 'setup', label: continuation ? 'Prior 4H extreme (setup)' : 'Opposite C1 extreme (setup)' },
+            { value: 'previous_day', label: "Previous day's high / low (ERL)" }]}
+          onChange={(target_mode) => state.updateGxt({ target_mode })} />
+        <ToggleField label="C2 must reach the previous day's key level" checked={Boolean(gxt.require_key_level)}
+          hint="Longs: C2's low reaches the previous session day's low. Shorts: C2's high reaches its high. Days start 18:00 New York."
+          onChange={(require_key_level) => state.updateGxt({ require_key_level })} />
+        {gxt.require_key_level && <NumberField label="Key level tolerance (%)" value={gxt.key_level_tolerance_percent ?? 0.1}
+          min={0} max={2} step={0.05}
+          onChange={(key_level_tolerance_percent) => state.updateGxt({ key_level_tolerance_percent })} />}
+        {continuation && <ToggleField label="C2 must close in the trade's direction" checked={Boolean(gxt.require_c2_body)}
+          hint={"\"C2 must be a reversal\". The reversal model always checks this."}
+          onChange={(require_c2_body) => state.updateGxt({ require_c2_body })} />}
+        <div className="space-y-1">
+          <p className="text-2xs text-muted-foreground">Killzones for the entry (none chosen = any time)</p>
+          {KILLZONES.map(([key, label]) => <ToggleField key={key} label={label}
+            checked={(gxt.killzones ?? []).includes(key)}
+            onChange={(on) => state.updateGxt({ killzones: on
+              ? [...(gxt.killzones ?? []), key]
+              : (gxt.killzones ?? []).filter(k => k !== key) })} />)}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <NumberField label="Minimum reward/risk" value={gxt.minimum_reward_risk} min={0.1} max={20} step={0.1}
             onChange={(minimum_reward_risk) => state.updateGxt({ minimum_reward_risk })} />

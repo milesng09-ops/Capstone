@@ -252,7 +252,16 @@ export interface GxtSettings {
   stop_buffer_ticks: number
   minimum_reward_risk: number
   ny_morning_only: boolean
+  /** Miles's notes (12 Dec 2026); all off by default. */
+  target_mode?: 'setup' | 'previous_day'
+  require_key_level?: boolean
+  key_level_tolerance_percent?: number
+  /** Continuation only: C2 must close in the trade's direction too. */
+  require_c2_body?: boolean
+  killzones?: GxtKillzone[]
 }
+
+export type GxtKillzone = 'asia' | 'london' | 'new_york_am' | 'new_york_pm'
 
 export const DEFAULT_GXT_SETTINGS: GxtSettings = {
   require_rulebook_etf: true, entry_interval: '5m',
@@ -298,6 +307,13 @@ export interface GxtEvidence {
   entry_smt_end_time?: number | null
   reference_symbols: string[]
   opposed_close_symbols: string[]
+  /** Recorded on runs from 12 Dec 2026; absent before. */
+  psp_symbols?: string[]
+  leading_symbols?: string[]
+  lagging_symbols?: string[]
+  target_source?: 'setup' | 'previous_day'
+  key_level?: number | null
+  killzone?: string | null
   entry_session_ny: string
   steps: string[]
 }

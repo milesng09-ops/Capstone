@@ -546,3 +546,80 @@ def test_a_setup_whose_cisd_never_comes_is_counted():
                                     tick_size=0.25, start=BASE, end=cisd_bar)
     assert not found
     assert stats["no_confirmation_before_expiry"] == 1
+
+
+# ---- Miles's notes, 12 Dec 2026: previous-day levels, PSP, C2 body, killzones ----
+
+def with_history(bars, day_high=120.0, day_low=120.0, flat=120.0):
+    """Two session days of flat hourly bars before `bars` (BASE is 18:00 New York,
+    a session-day start). The first is never used (it may be partial); the
+    second, the previous day, gets one candle with the given high and low."""
+    history = []
+    for i in range(48, 0, -1):
+        time = BASE - i * HOUR_MS
+        high, low = (day_high, day_low) if i == 12 else (flat, flat)
+        history.append(Candle(symbol=bars[0].symbol, time=time, open=flat, high=max(high, flat), low=min(low, flat), close=flat))
+    return history + bars
+
+
+def run(bars, refs=None, **settings):
+    settings.setdefault("entry_trigger", old_trigger(settings))
+    settings.setdefault("require_entry_smt", False)
+    return find_gxt_signals(
+        bars, {"ES": reference(bars)} if refs is None else refs, interval="1h",
+        settings=GxtSettings(**settings), tick_size=0.25,
+        start=BASE, end=bars[-1].time + HOUR_MS,
+    )
+
+
+def test_key_level_needs_c2_to_reach_the_previous_day_low():
+    # market(): C2's low is 98.
+    found, _ = run(with_history(market(), day_low=98.5), require_key_level=True)
+    assert found and found[0].evidence.key_level == 98.5
+    found, stats = run(with_history(market(), day_low=90), require_key_level=True)
+    assert not found and stats["key_level_rejected"] == 1
+
+
+def test_key_level_without_a_full_previous_day_is_counted():
+    found, stats = run(market(), require_key_level=True)
+    assert not found and stats["missing_previous_day"] >= 1
+
+
+def test_previous_day_target_replaces_the_setup_extreme():
+    found, _ = run(with_history(market(), day_high=130), target_mode="previous_day")
+    assert found[0].evidence.target_price == 130
+    assert found[0].evidence.target_source == "previous_day"
+    # A previous-day high below C2's close (104) is behind the trade.
+    found, stats = run(with_history(market(), day_high=103.5, flat=103), target_mode="previous_day")
+    assert not found and stats["previous_day_target_behind"] == 1
+    assert run(market())[0][0].evidence.target_source == "setup"
+
+
+def test_psp_and_leading_lagging_are_recorded():
+    # ES never takes C1's low and closes down while NQ's C2 closes up.
+    found, _ = run(market())
+    e = found[0].evidence
+    assert e.psp_symbols == ["ES"]
+    assert e.leading_symbols == ["NQ"] and e.lagging_symbols == ["ES"]
+
+
+def test_continuation_c2_body_rule_is_optional():
+    bars = continuation_market()
+    c2 = bars[3]
+    bars[3] = Candle(symbol=c2.symbol, time=c2.time, open=107, high=109, low=98, close=106)  # down body
+    assert run(bars, sequence_model="c2_continuation")[0]
+    found, stats = run(bars, sequence_model="c2_continuation", require_c2_body=True)
+    assert not found and stats["wrong_c2_body_direction"] == 1
+
+
+def test_killzones_filter_the_confirmation_time():
+    from app.analysis.sessions import SESSIONS, local_minute
+    found, _ = run(market())
+    minute = local_minute(found[0].evidence.confirmed_at)
+    inside = [k for k, w in SESSIONS.items() if w.contains_minute(minute)]
+    outside = [k for k, w in SESSIONS.items() if not w.contains_minute(minute)]
+    found, stats = run(market(), killzones=outside)
+    assert not found and stats["outside_killzone"] >= 1
+    if inside:
+        found, _ = run(market(), killzones=inside)
+        assert found[0].evidence.killzone == SESSIONS[inside[0]].label

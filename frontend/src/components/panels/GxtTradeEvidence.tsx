@@ -17,7 +17,9 @@ export function GxtTradeEvidence({ trade, evidence }: { trade: Trade; evidence?:
         <p><strong>Key levels</strong> · {continuation ? '1H' : '4H'} C1 {side} swept at price {formatPrice(evidence.swept_level)}
           {evidence.swept_candle_time != null && <> (C1 opened {formatDateTime(evidence.swept_candle_time)})</>}.
           {' '}Stop beyond C2 {side} at {formatPrice(evidence.stop_price)}.
-          {' '}Target {formatPrice(evidence.target_price)} at the {continuation ? 'prior 4H' : '4H C1'} {targetSide}.</p>
+          {' '}Target {formatPrice(evidence.target_price)} at the {evidence.target_source === 'previous_day'
+            ? "previous day's" : continuation ? 'prior 4H' : '4H C1'} {targetSide}.
+          {evidence.key_level != null && <> C2 reached the previous day's {side} at {formatPrice(evidence.key_level)}.</>}</p>
         <p><strong>Entry trigger</strong> · {evidence.cisd_level != null
           ? <>CISD at {formatPrice(evidence.cisd_level)}{evidence.cisd_candle_time != null && <> from the candle opening {formatDateTime(evidence.cisd_candle_time)}</>}.
             {' '}Confirmed {formatDateTime(evidence.confirmed_at)}{evidence.cisd_close_price != null && <> at a close of {formatPrice(evidence.cisd_close_price)}</>}.</>
@@ -45,7 +47,11 @@ export function GxtTradeEvidence({ trade, evidence }: { trade: Trade; evidence?:
           className="block text-primary underline">Garrett lesson at the rule timestamp</a>)}
         <p>Entry {formatPrice(trade.entry_price)} · Stop {formatPrice(trade.stop_price)} · Target {formatPrice(trade.target_price)}</p>
         <p className="font-semibold">Result {formatR(rMultiple(trade))} ({formatPercent(trade.net_return)} of price, after fees and slippage).</p>
-        <p>New York entry time: {evidence.entry_session_ny}.</p>
+        <p>New York entry time: {evidence.entry_session_ny}{evidence.killzone && <> ({evidence.killzone} killzone)</>}.</p>
+        {evidence.leading_symbols != null && evidence.leading_symbols.length > 0 && <p>
+          <strong>Markets at the sweep</strong> · Took the level (leading): {evidence.leading_symbols.join(', ')}.
+          {' '}Did not (lagging): {evidence.lagging_symbols?.join(', ') || 'none'}.
+          {' '}PSP (C2 closed the opposite way): {evidence.psp_symbols?.join(', ') || 'none'}. Recorded only, not used as a filter.</p>}
         <p>Opposite candle bodies: {evidence.opposed_close_symbols.join(', ') || 'none'}.
           {' '}This observation alone is not a verified PSP or Strength Switch.</p>
       </> : <p>No saved sequence evidence is available for this trade.</p>}

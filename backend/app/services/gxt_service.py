@@ -22,6 +22,15 @@ from app.providers.quota_policy import cached_massive_on_limit
 from app.utils.intervals import DAY_MS, interval_ms
 from app.utils.timeutils import now_ms
 
+#: Rejections from the optional context filters (Miles's notes, 12 Dec 2026),
+#: named the way the panel names them.
+_FILTER_REASONS = {
+    "key_level_rejected": "C2 short of the previous day's key level",
+    "missing_previous_day": "no complete previous day loaded",
+    "previous_day_target_behind": "previous-day target already passed",
+    "outside_killzone": "outside the chosen killzones",
+}
+
 logger = logging.getLogger(__name__)
 
 
@@ -248,6 +257,10 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
                     f"{diagnostics['no_entry_smt']} setup(s) reached a CISD without the entry-timeframe swing SMT "
                     "that two-stage SMT requires. Switch off \"Two-stage SMT\" to test one-stage entries."
                 )
+            elif any(diagnostics.get(k) for k in _FILTER_REASONS):
+                explanation = "Setups were removed by the chosen filters: " + ", ".join(
+                    f"{label} {diagnostics[k]}" for k, label in _FILTER_REASONS.items() if diagnostics.get(k)
+                ) + "."
             else:
                 explanation = {
                     'cisd': 'No CISD (a close through the open of the last opposite candle) confirmed '

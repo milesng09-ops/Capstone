@@ -450,6 +450,20 @@ class GxtSettings(BaseModel):
     stop_buffer_ticks: int = Field(1, ge=1, le=100)
     minimum_reward_risk: float = Field(1.5, gt=0, le=20)
     ny_morning_only: bool = False
+    #: Miles's notes (12 Dec 2026). All off by default, so earlier runs repeat.
+    #: "setup": the model's own target. "previous_day": the previous session
+    #: day's high (long) or low (short) -- "ERL target: previous day".
+    target_mode: Literal["setup", "previous_day"] = "setup"
+    #: C2's sweep must reach the previous day's low (long) / high (short):
+    #: the clearest of "LOD/HOD, D1/H4 key level".
+    require_key_level: bool = False
+    key_level_tolerance_percent: float = Field(0.1, ge=0.0, le=2.0)
+    #: Continuation model only: C2 must also close in the trade's direction
+    #: ("C2 must be a reversal"). The reversal model always requires it.
+    require_c2_body: bool = False
+    #: Named session windows (app.analysis.sessions) the confirmation must
+    #: fall in; empty means no killzone filter.
+    killzones: list[Literal["asia", "london", "new_york_am", "new_york_pm"]] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _trigger_fits_model(self) -> "GxtSettings":
@@ -503,6 +517,16 @@ class GxtEvidence(BaseModel):
     entry_smt_end_time: int | None = None
     reference_symbols: list[str]
     opposed_close_symbols: list[str]
+    #: Recorded, not filtered on (12 Dec 2026): comparison markets whose C2
+    #: closed opposite to the primary's (PSP), markets that took the swept
+    #: level (leading, the primary first) and those that did not (lagging).
+    #: Empty on runs saved before then.
+    psp_symbols: list[str] = Field(default_factory=list)
+    leading_symbols: list[str] = Field(default_factory=list)
+    lagging_symbols: list[str] = Field(default_factory=list)
+    target_source: Literal["setup", "previous_day"] = "setup"
+    key_level: float | None = None
+    killzone: str | None = None
     entry_session_ny: str
     steps: list[str]
 

@@ -14,6 +14,7 @@ from datetime import datetime
 from math import isfinite
 from zoneinfo import ZoneInfo
 
+from app.analysis.sessions import session_at, windows_for
 from app.analysis.smt import find_smt_divergences
 from app.analysis.structure import find_swing_points
 from app.models.domain import Candle
@@ -88,6 +89,83 @@ def _profile_witness(c1, c2, r1, r2, *, interval, long):
     )
 
 
+def daily_levels(candles: list[Candle]) -> list[tuple[int, float, float]]:
+    """(session-day start, high, low) per exchange day (18:00 New York), oldest first."""
+    days: dict[int, tuple[float, float]] = {}
+    for bar in candles:
+        day = bucket_start(bar.time, "1d")
+        high, low = days.get(day, (bar.high, bar.low))
+        days[day] = (max(high, bar.high), min(low, bar.low))
+    return sorted((day, high, low) for day, (high, low) in days.items())
+
+
+def _previous_day(levels, starts, time_ms):
+    """The session day before the one `time_ms` falls in, or None.
+
+    The first day in the data is never used: it may be only partly loaded,
+    and a high or low from half a day is not the previous day's high or low.
+    """
+    index = bisect_left(starts, bucket_start(time_ms, "1d")) - 1
+    return levels[index] if index >= 1 else None
+
+
+def _context(settings, *, long, c2, target, levels, starts, stats):
+    """Previous-day key level and target (Miles's notes, 12 Dec 2026).
+
+    Key level: C2's sweep must reach the previous day's low (long) or high
+    (short), within the tolerance. Target: the previous day's high (long) or
+    low (short) instead of the setup's own extreme ("ERL: previous day").
+    Returns (target, target source, key level) or None with a counted reason.
+    """
+    previous = None
+    if settings.require_key_level or settings.target_mode == "previous_day":
+        previous = _previous_day(levels, starts, c2.time)
+        if previous is None:
+            stats["missing_previous_day"] += 1
+            return None
+    key_level = None
+    if settings.require_key_level:
+        level = previous[2] if long else previous[1]
+        tolerance = level * settings.key_level_tolerance_percent / 100
+        if (c2.low > level + tolerance) if long else (c2.high < level - tolerance):
+            stats["key_level_rejected"] += 1
+            return None
+        key_level = level
+    source = "setup"
+    if settings.target_mode == "previous_day":
+        level = previous[1] if long else previous[2]
+        if (level <= c2.close) if long else (level >= c2.close):
+            stats["previous_day_target_behind"] += 1
+            return None
+        target, source = level, "previous_day"
+    return target, source, key_level
+
+
+def _killzone(settings, confirmed):
+    """(passes, label): with no killzones chosen every time passes."""
+    zones = windows_for(tuple(settings.killzones))
+    if not zones:
+        return True, None
+    zone = session_at(confirmed, zones)
+    return zone is not None, zone.label if zone else None
+
+
+def _psp(primary: Candle, reference: Candle) -> bool:
+    """Precision swing point, recorded only: the two candles closed in opposite directions."""
+    return (primary.close - primary.open) * (reference.close - reference.open) < 0
+
+
+def _context_steps(settings, target_source, key_level, killzone):
+    steps = []
+    if key_level is not None:
+        steps.append(f"C2 reached the previous day's key level ({key_level:g}).")
+    if target_source == "previous_day":
+        steps.append("Target: the previous day's extreme (ERL), not the setup's own.")
+    if killzone:
+        steps.append(f"Confirmed inside the {killzone} killzone.")
+    return steps
+
+
 def find_c2_continuations(candles, references, *, interval, settings, tick_size, start, end):
     """Source-linked subset: new 4H open inside 1H C3 after a closed C2 reversal.
 
@@ -103,6 +181,8 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
         complete_profiles(bars, step, end)  # same input validation
         refs[symbol] = hourly_profiles(bars, step, end)
     times = [b.time for b in candles]
+    levels = daily_levels(candles)
+    starts = [day for day, _, _ in levels]
     stats = Counter(complete_4h_profiles=len(profiles))
     signals = []
     for stamp, previous in sorted(profiles.items()):
@@ -126,8 +206,12 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
         if settings.direction not in {'both', direction}:
             stats['direction_rejected'] += 1
             continue
+        if settings.require_c2_body and (c2.close <= c2.open if long else c2.close >= c2.open):
+            # Optional here; the reversal model always asks it ("C2 must be a reversal").
+            stats['wrong_c2_body_direction'] += 1
+            continue
         stats['sweep_reclaim_profiles'] += 1
-        divergent, opposed, profile_witnesses = [], [], []
+        divergent, opposed, profile_witnesses, psp = [], [], [], []
         for symbol, ref in refs.items():
             r1, r2 = ref.get(c1.time), ref.get(c2.time)
             if r1 is None or r2 is None:
@@ -138,6 +222,8 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
                     profile_witnesses.append(_profile_witness(c1, c2, r1, r2, interval="1h", long=long))
             if r2.close < r2.open if long else r2.close > r2.open:
                 opposed.append(symbol)
+            if _psp(c2, r2):
+                psp.append(symbol)
         if settings.require_cross_asset and (not synchronized or not divergent):
             stats['cross_asset_rejected'] += 1
             stats['cross_asset_data_missing' if not synchronized else 'no_cross_asset_divergence'] += 1
@@ -148,6 +234,10 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
             continue
         stop = c2.low-tick_size*settings.stop_buffer_ticks if long else c2.high+tick_size*settings.stop_buffer_ticks
         target = previous.high if long else previous.low
+        context = _context(settings, long=long, c2=c2, target=target, levels=levels, starts=starts, stats=stats)
+        if context is None:
+            continue
+        target, target_source, key_level = context
         expiry = boundary + FOUR_HOURS
         cisd_level = cisd_time = None
         entry_witnesses = []
@@ -175,6 +265,10 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
         if settings.ny_morning_only and not 570 <= local.hour*60+local.minute < 660:
             stats['outside_ny_morning'] += 1
             continue
+        in_zone, killzone = _killzone(settings, confirmed)
+        if not in_zone:
+            stats['outside_killzone'] += 1
+            continue
         if cisd_level is not None:
             against = 'down-close' if long else 'up-close'
             entry_steps = [
@@ -200,6 +294,8 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
             entry_smt_start_time=first_entry.start_time if first_entry else None,
             entry_smt_end_time=first_entry.end_time if first_entry else None,
             reference_symbols=divergent, opposed_close_symbols=opposed,
+            psp_symbols=psp, leading_symbols=[c2.symbol, *(s for s in refs if s not in divergent)],
+            lagging_symbols=divergent, target_source=target_source, key_level=key_level, killzone=killzone,
             entry_session_ny=local.isoformat(),
             source_links=['https://www.youtube.com/watch?v=BueHY7EFUx0&t=86',
                           'https://www.youtube.com/watch?v=ayW4VPUw2yk&t=32'],
@@ -207,6 +303,7 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
                 'A complete prior 4H candle contains two complete final 1H candles, C1 and C2.',
                 'The final 1H C2 sweeps one C1 extreme and closes back beyond it, confirming the reversal.',
                 'Optional matched-hour sweep divergence is an additional research filter, not verified PSP.',
+                *_context_steps(settings, target_source, key_level, killzone),
                 *entry_steps,
             ],
         )
@@ -318,6 +415,8 @@ def find_gxt_signals(
     profiles = complete_profiles(candles, step, end)
     ref_profiles = {symbol: complete_profiles(bars, step, end) for symbol, bars in references.items()}
     times = [b.time for b in candles]
+    levels = daily_levels(candles)
+    starts = [day for day, _, _ in levels]
     stats: Counter = Counter(complete_4h_profiles=len(profiles))
     signals = []
     for stamp, c2 in sorted(profiles.items()):
@@ -347,7 +446,7 @@ def find_gxt_signals(
             stats["direction_rejected"] += 1
             continue
         stats["sweep_reclaim_profiles"] += 1
-        divergent, opposed, profile_witnesses = [], [], []
+        divergent, opposed, profile_witnesses, psp = [], [], [], []
         missing = False
         for symbol, reference in ref_profiles.items():
             r1, r2 = reference.get(c1.time), reference.get(c2.time)
@@ -360,12 +459,18 @@ def find_gxt_signals(
                     profile_witnesses.append(_profile_witness(c1, c2, r1, r2, interval="4h", long=long))
             if (r2.close < r2.open if long else r2.close > r2.open):
                 opposed.append(symbol)
+            if _psp(c2, r2):
+                psp.append(symbol)
         if settings.require_cross_asset and (missing or not divergent):
             stats["cross_asset_rejected"] += 1
             stats["cross_asset_data_missing" if missing else "no_cross_asset_divergence"] += 1
             continue
         stop = c2.low - tick_size * settings.stop_buffer_ticks if long else c2.high + tick_size * settings.stop_buffer_ticks
         target = c1.high if long else c1.low
+        context = _context(settings, long=long, c2=c2, target=target, levels=levels, starts=starts, stats=stats)
+        if context is None:
+            continue
+        target, target_source, key_level = context
         expiry = known + FOUR_HOURS
         first = bisect_left(times, known)
         triggered = False
@@ -424,6 +529,10 @@ def find_gxt_signals(
             if settings.ny_morning_only and not 570 <= minute < 660:
                 stats["outside_ny_morning"] += 1
                 continue
+            in_zone, killzone = _killzone(settings, confirmed)
+            if not in_zone:
+                stats["outside_killzone"] += 1
+                continue
             if confirmed < start:
                 # The first qualifying entry already happened. Do not reuse
                 # the same profile to cherry-pick a later in-window entry.
@@ -454,11 +563,14 @@ def find_gxt_signals(
                 entry_smt_start_time=first_entry.start_time if first_entry else None,
                 entry_smt_end_time=first_entry.end_time if first_entry else None,
                 reference_symbols=divergent, opposed_close_symbols=opposed,
+                psp_symbols=psp, leading_symbols=[c2.symbol, *(s for s in ref_profiles if s not in divergent)],
+                lagging_symbols=divergent, target_source=target_source, key_level=key_level, killzone=killzone,
                 entry_session_ny=local.isoformat(),
                 steps=[
                     "Two adjacent, complete 4H candles on the 18:00 New York session grid.",
                     f"C2 swept only the prior {'low' if long else 'high'}, closed back inside C1 and closed {'up' if long else 'down'}.",
                     "Matched 4H sweep divergence: " + (", ".join(divergent) or "not required"),
+                    *_context_steps(settings, target_source, key_level, killzone),
                     confirmation,
                     execution,
                 ],

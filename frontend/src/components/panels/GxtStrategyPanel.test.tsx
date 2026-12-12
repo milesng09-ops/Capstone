@@ -104,4 +104,36 @@ describe('GXT research workflow', () => {
     expect(screen.getByText(/stop assumed first/)).toBeInTheDocument()
     expect(screen.queryByText(/similarity/)).not.toBeInTheDocument()
   })
+
+  it('shows the previous-day target, key level, markets at the sweep and killzone', () => {
+    const evidence: GxtEvidence = {
+      direction: 'long', profile: 'bullish_sweep_reclaim', context_start: 1_000,
+      context_end: 2_000, confirmed_at: 3_000, signal_bar_time: 2_500,
+      swept_level: 100, stop_price: 97.75, target_price: 130, reference_symbols: ['ES'],
+      opposed_close_symbols: ['ES'], entry_session_ny: '2026-01-06T08:00:00-05:00', steps: [],
+      target_source: 'previous_day', key_level: 98.5, killzone: 'New York AM',
+      leading_symbols: ['NQ'], lagging_symbols: ['ES'], psp_symbols: ['ES'],
+    }
+    const trade = { trade_number: 1, direction: 'long', symbol: 'NQ', entry_price: 109,
+      stop_price: 97.75, target_price: 130, exit_reason: 'target' } as Trade
+    render(<GxtTradeEvidence trade={trade} evidence={evidence} />)
+    expect(screen.getByText(/at the previous day's high/)).toBeInTheDocument()
+    expect(screen.getByText(/reached the previous day's low/)).toBeInTheDocument()
+    expect(screen.getByText(/New York AM killzone/)).toBeInTheDocument()
+    expect(screen.getByText(/Took the level \(leading\): NQ/)).toBeInTheDocument()
+  })
+
+  it('sends the GXT-notes options the panel sets', () => {
+    render(<GxtStrategyPanel />)
+    fireEvent.change(screen.getByLabelText('Target'), { target: { value: 'previous_day' } })
+    fireEvent.click(screen.getByRole('switch', { name: /previous day's key level/ }))
+    fireEvent.click(screen.getByRole('switch', { name: /New York AM/ }))
+    fireEvent.click(screen.getByRole('switch', { name: /C2 must close in the trade's direction/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Backtest GXT research' }))
+    const gxt = mutate.mock.calls[0][0].gxt
+    expect(gxt.target_mode).toBe('previous_day')
+    expect(gxt.require_key_level).toBe(true)
+    expect(gxt.killzones).toEqual(['new_york_am'])
+    expect(gxt.require_c2_body).toBe(true)
+  })
 })

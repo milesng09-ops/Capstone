@@ -109,13 +109,15 @@ describe('GXT research workflow', () => {
     const evidence: GxtEvidence = {
       direction: 'long', profile: 'bullish_sweep_reclaim', context_start: 1_000,
       context_end: 2_000, confirmed_at: 3_000, signal_bar_time: 2_500,
-      swept_level: 100, stop_price: 97.75, target_price: 130, reference_symbols: ['ES'],
+      swept_level: 100, stop_price: 97.75, target_price: 130, gap_bottom: null, gap_top: null,
+      reference_symbols: ['ES'],
       opposed_close_symbols: ['ES'], entry_session_ny: '2026-01-06T08:00:00-05:00', steps: [],
       target_source: 'previous_day', key_level: 98.5, killzone: 'New York AM',
       leading_symbols: ['NQ'], lagging_symbols: ['ES'], psp_symbols: ['ES'],
     }
     const trade = { trade_number: 1, direction: 'long', symbol: 'NQ', entry_price: 109,
-      stop_price: 97.75, target_price: 130, exit_reason: 'target' } as Trade
+      stop_price: 97.75, target_price: 130, same_bar_ambiguity: false,
+      exit_reason: 'take_profit' } as Trade
     render(<GxtTradeEvidence trade={trade} evidence={evidence} />)
     expect(screen.getByText(/at the previous day's high/)).toBeInTheDocument()
     expect(screen.getByText(/reached the previous day's low/)).toBeInTheDocument()

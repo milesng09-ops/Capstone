@@ -15,7 +15,7 @@
  */
 
 import { useMemo, useState } from 'react'
-import { useIsMutating } from '@tanstack/react-query'
+import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { BoxSelect, CalendarRange, Play, RotateCcw, X } from 'lucide-react'
 
 import { PositionSizing } from '@/components/panels/PositionSizing'
@@ -207,6 +207,7 @@ function PatternStrategyPanel() {
   }, [candles, testWindow])
 
   const runBacktest = useRunBacktest()
+  const queryClient = useQueryClient()
   /*
    * Whether a run is in flight, and how the last one failed, are read from the
    * query client and the store rather than from this panel's own mutation.
@@ -229,6 +230,9 @@ function PatternStrategyPanel() {
 
   const handleRun = () => {
     if (!selection || !canRun) return
+    // `running` only turns true after a re-render, so a double-click's second
+    // click still sees false. The cache knows at once that a run started.
+    if (queryClient.isMutating({ mutationKey: RUN_BACKTEST_MUTATION_KEY }) > 0) return
     const request = buildBacktestRequest({
       selection,
       primarySymbol: primary,

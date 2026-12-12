@@ -21,7 +21,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -101,6 +101,26 @@ describe('running the setup shown on the primary chart', () => {
       await waitFor(() => expect(useWorkspace.getState().activeBacktestId).toBe('new-run'))
       expect(useWorkspace.getState().resultsOpen).toBe(true)
       expect(useWorkspace.getState().showTrades).toBe(true)
+    } finally { create.mockRestore() }
+  })
+
+  // A double-click lands both clicks before the button re-renders as
+  // disabled, so the second used to send a second run that the server
+  // refused with 409 -- a red "already running" error over a run that worked.
+  it('starts one run when "Test strategy" is double-clicked', async () => {
+    setup()
+    const create = vi.spyOn(api, 'runBacktest').mockImplementation(
+      () => new Promise(() => {}) as never,
+    )
+    try {
+      renderPanel()
+      const button = screen.getByRole('button', { name: 'Test strategy' })
+      act(() => {
+        button.click()
+        button.click()
+      })
+      await waitFor(() => expect(create).toHaveBeenCalled())
+      expect(create).toHaveBeenCalledTimes(1)
     } finally { create.mockRestore() }
   })
 

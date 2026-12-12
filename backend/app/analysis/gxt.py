@@ -229,6 +229,7 @@ def _scan_cisd(candles, times, *, seed_from, first, long, stop, target, step, ma
     for index in range(first, min(len(candles), first + max_bars)):
         bar = candles[index]
         if bar.time + step >= expiry or bar.time + step > end:
+            stats['no_confirmation_before_expiry'] += 1
             return None
         if bar.time != candles[first].time + (index - first) * step:
             stats['confirmation_data_gap'] += 1
@@ -240,6 +241,7 @@ def _scan_cisd(candles, times, *, seed_from, first, long, stop, target, step, ma
         if broken:
             return index, level, level_time
         level, level_time = _cisd_step(bar, long, level, level_time)
+    stats['no_confirmation_in_window'] += 1
     return None
 
 
@@ -380,6 +382,7 @@ def find_gxt_signals(
             bar = candles[index]
             confirmed = bar.time + step
             if confirmed >= expiry or confirmed > end:
+                stats["no_confirmation_before_expiry"] += 1
                 break
             if bar.time != known + (index - first) * step:
                 stats["confirmation_data_gap"] += 1
@@ -464,6 +467,9 @@ def find_gxt_signals(
             triggered = True
             stats["confirmed_signals"] += 1
             break  # One opportunity per C2, never cherry-pick a later entry.
+        else:
+            # Ran through confirmation_bars without a confirmation or an exit.
+            stats["no_confirmation_in_window"] += 1
         if not triggered:
             stats["profiles_without_entry"] += 1
     return signals, dict(stats)

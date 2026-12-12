@@ -61,6 +61,11 @@ from app.utils.timeutils import TimestampOutOfRangeError, parse_time_param
 
 logger = logging.getLogger(__name__)
 
+# 422 by number: Starlette renamed its constant (HTTP_422_UNPROCESSABLE_ENTITY
+# -> HTTP_422_UNPROCESSABLE_CONTENT) and warns on the old name, while the new
+# name is missing from the older Starlette that requirements.txt still allows.
+UNPROCESSABLE = 422
+
 api_router = APIRouter(prefix="/api")
 
 
@@ -190,7 +195,7 @@ async def bars(
     except UnknownSymbolError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except RequestTooLargeError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(UNPROCESSABLE, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except ProviderRateLimitError as exc:
@@ -283,7 +288,7 @@ async def ict_analysis(
     except UnknownSymbolError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except RequestTooLargeError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(UNPROCESSABLE, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     except ProviderRateLimitError as exc:
@@ -337,7 +342,7 @@ def _translate_backtest_error(exc: Exception) -> tuple[int, str]:
         exc,
         (BacktestValidationError, RequestTooLargeError, UnknownSymbolError, TimestampOutOfRangeError),
     ):
-        return status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)
+        return UNPROCESSABLE, str(exc)
     if isinstance(exc, UnsupportedIntervalError):
         return status.HTTP_400_BAD_REQUEST, str(exc)
     if isinstance(exc, ProviderRateLimitError):

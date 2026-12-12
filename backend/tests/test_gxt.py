@@ -524,3 +524,25 @@ def test_cisd_without_entry_smt_is_rejected_once():
     assert not found
     assert stats["no_entry_smt"] == 1
     assert GxtSettings().require_entry_smt is True
+
+
+def test_two_stage_smt_follows_the_model_unless_set():
+    # Miles's rulebook (12 Dec 2026): reversals take two stages, continuation one.
+    assert GxtSettings(sequence_model="legacy_gap").require_entry_smt is True
+    assert GxtSettings(sequence_model="c2_continuation").require_entry_smt is False
+    assert GxtSettings(sequence_model="c2_continuation", require_entry_smt=True).require_entry_smt is True
+    assert GxtSettings(sequence_model="legacy_gap", require_entry_smt=False).require_entry_smt is False
+
+
+def test_a_setup_whose_cisd_never_comes_is_counted():
+    # Before 12 Dec this exit left no counter, so a zero-trade run could not
+    # say why. The data ends one candle before the CISD that would confirm.
+    bars = cisd_market()
+    settings = GxtSettings(require_entry_smt=False)
+    found, _ = find_gxt_signals(bars, {"ES": reference(bars)}, interval="1h", settings=settings,
+                                tick_size=0.25, start=BASE, end=BASE + 14 * HOUR_MS)
+    cisd_bar = found[0].evidence.signal_bar_time
+    found, stats = find_gxt_signals(bars, {"ES": reference(bars)}, interval="1h", settings=settings,
+                                    tick_size=0.25, start=BASE, end=cisd_bar)
+    assert not found
+    assert stats["no_confirmation_before_expiry"] == 1

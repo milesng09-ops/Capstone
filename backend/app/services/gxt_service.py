@@ -243,6 +243,11 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
                 explanation = f"No {'1H C2 continuation' if continuation else '4H sweep/reclaim'} profile passed the selected direction and candle rules."
             elif diagnostics.get("cross_asset_rejected", 0) == diagnostics.get("sweep_reclaim_profiles"):
                 explanation = "Every sweep/reclaim profile failed the cross-asset check; see the missing-data and divergence counts."
+            elif diagnostics.get("no_entry_smt"):
+                explanation = (
+                    f"{diagnostics['no_entry_smt']} setup(s) reached a CISD without the entry-timeframe swing SMT "
+                    "that two-stage SMT requires. Switch off \"Two-stage SMT\" to test one-stage entries."
+                )
             else:
                 explanation = {
                     'cisd': 'No CISD (a close through the open of the last opposite candle) confirmed '

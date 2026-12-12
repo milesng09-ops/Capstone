@@ -24,6 +24,16 @@ beforeEach(() => {
 })
 
 describe('GXT research workflow', () => {
+  it('takes one stage for continuation and two for the reversal model unless set', () => {
+    render(<GxtStrategyPanel />)
+    const twoStage = () => screen.getByRole('switch', { name: /Two-stage SMT/ })
+    expect(twoStage()).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Backtest GXT research' }))
+    // Left unset, the backend applies the same model default.
+    expect(mutate.mock.calls[0][0].gxt.require_entry_smt).toBeUndefined()
+    fireEvent.change(screen.getByLabelText('Sequence variant'), { target: { value: 'legacy_gap' } })
+    expect(twoStage()).toBeChecked()
+  })
   it('selects the source-linked continuation subset and an independent entry timeframe', () => {
     useWorkspace.setState({ interval: '4h', gxt: { ...DEFAULT_GXT_SETTINGS, entry_interval: '5m' } })
     render(<GxtStrategyPanel />)

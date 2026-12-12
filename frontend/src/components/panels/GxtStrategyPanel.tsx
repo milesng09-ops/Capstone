@@ -67,15 +67,15 @@ export function GxtStrategyPanel() {
         <SelectField label="Sequence variant" value={sequenceModel}
           options={[{ value: 'c2_continuation', label: '4H continuation / 1H C2 (lesson subset)' },
             { value: 'legacy_gap', label: 'Legacy 4H reversal + new gap hypothesis' }]}
-          onChange={(sequence_model) => state.updateGxt({ sequence_model, entry_trigger: 'cisd' })} />
+          onChange={(sequence_model) => state.updateGxt({ sequence_model, entry_trigger: 'cisd', require_entry_smt: undefined })} />
         <SelectField label="Entry trigger" value={entryTrigger}
           options={[{ value: 'cisd', label: 'CISD: close through the last opposite candle' },
             continuation ? { value: '4h_open', label: 'New 4H open (no confirmation)' }
               : { value: 'gap', label: 'Three-candle displacement gap' }]}
           onChange={(entry_trigger) => state.updateGxt({ entry_trigger })} />
         {cisd && <ToggleField label="Two-stage SMT (entry-timeframe SMT before the CISD)"
-          checked={gxt.require_entry_smt ?? true}
-          hint="Stage one is the 4H/1H sweep a comparison market did not join. Stage two needs a swing SMT on the entry timeframe with the trade's bias, confirmed by the CISD candle."
+          checked={gxt.require_entry_smt ?? !continuation}
+          hint="Stage one is the 4H/1H sweep a comparison market did not join. Stage two needs a swing SMT on the entry timeframe with the trade's bias, confirmed by the CISD candle. On by default for reversals, off for continuation (one stage), as in the rulebook."
           onChange={(require_entry_smt) => state.updateGxt({ require_entry_smt })} />}
         {continuation ? <>
           <ol className="list-decimal space-y-1 pl-4 text-2xs text-muted-foreground">

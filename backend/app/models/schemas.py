@@ -434,8 +434,10 @@ class GxtSettings(BaseModel):
     #: Two-stage SMT: stage one is the 4H/1H sweep a comparison market did
     #: not join (require_cross_asset); stage two, required here, is a valid
     #: entry-timeframe swing SMT with the trade's bias, confirmed by the CISD
-    #: candle. Applies to the CISD trigger only.
-    require_entry_smt: bool = True
+    #: candle. Applies to the CISD trigger only. Left unset it follows the
+    #: model, as Miles's rulebook does: required for the reversal model,
+    #: off for continuation, which takes one stage (12 Dec 2026 notes).
+    require_entry_smt: bool | None = None
     #: Candles either side that make an entry-timeframe swing for stage two.
     entry_smt_strength: int = Field(1, ge=1, le=10)
     require_rulebook_etf: bool = False  # Historical research configurations can use coarser fills.
@@ -455,6 +457,8 @@ class GxtSettings(BaseModel):
             raise ValueError("The gap entry trigger belongs to the reversal (legacy_gap) model.")
         if self.entry_trigger == "4h_open" and self.sequence_model != "c2_continuation":
             raise ValueError("The 4H-open entry trigger belongs to the c2_continuation model.")
+        if self.require_entry_smt is None:
+            self.require_entry_smt = self.sequence_model == "legacy_gap"
         return self
 
 

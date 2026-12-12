@@ -458,7 +458,23 @@ class GxtSettings(BaseModel):
         return self
 
 
+class GxtSmtWitness(BaseModel):
+    stage: Literal["profile", "entry"]
+    interval: str
+    reference_symbol: str
+    start_time: int
+    end_time: int
+    primary_start_price: float
+    primary_end_price: float
+    reference_start_price: float
+    reference_end_price: float
+
+
 class GxtEvidence(BaseModel):
+    swept_candle_time: int | None = None
+    cisd_close_price: float | None = None
+    # None identifies saved runs predating per-market SMT anchors.
+    smt_witnesses: list[GxtSmtWitness] | None = None
     sequence_model: str = "legacy_gap"
     source_links: list[str] = Field(default_factory=list)
     direction: Literal["long", "short"]

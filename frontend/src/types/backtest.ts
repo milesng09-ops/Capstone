@@ -261,7 +261,22 @@ export const DEFAULT_GXT_SETTINGS: GxtSettings = {
   ny_morning_only: false,
 }
 
+export interface GxtSmtWitness {
+  stage: 'profile' | 'entry'
+  interval: string
+  reference_symbol: string
+  start_time: number
+  end_time: number
+  primary_start_price: number
+  primary_end_price: number
+  reference_start_price: number
+  reference_end_price: number
+}
+
 export interface GxtEvidence {
+  swept_candle_time?: number | null
+  cisd_close_price?: number | null
+  smt_witnesses?: GxtSmtWitness[] | null
   sequence_model?: string
   source_links?: string[]
   direction: 'long' | 'short'

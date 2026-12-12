@@ -104,6 +104,9 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
   const setTool = useWorkspace((state) => state.setTool)
   const backtestQuery = useBacktestResult(activeBacktestId)
   const focusedTrade = findTrade(backtestQuery.data?.trades ?? [], selectedTradeId)
+  const savedGxt = ictSettings.showTradeEvidence && focusedTrade
+    ? backtestQuery.data?.summary?.gxt?.evidence[focusedTrade.pattern_match_id]
+    : undefined
   const range = focusedTrade
     ? tradeChartRange(focusedTrade, findMatch(backtestQuery.data?.matches ?? [], focusedTrade), interval)
     : liveRange
@@ -452,10 +455,9 @@ export function ChartPanel({ symbol, isPrimary, precision = 2, className }: Prop
           testWindow={isPrimary ? testWindow : null}
           trades={trades}
           strategyLabel={backtestQuery.data?.summary?.gxt ? 'GXT research' : undefined}
-          gxtEvidence={ictSettings.showTradeEvidence
-            ? backtestQuery.data?.summary?.gxt?.evidence[
-              findTrade(symbolTrades, selectedTradeId)?.pattern_match_id ?? ''
-            ] : undefined}
+          gxtEvidence={focusedTrade?.symbol === symbol ? savedGxt : undefined}
+          gxtSmtWitnesses={savedGxt?.smt_witnesses}
+          gxtTradeSymbol={focusedTrade?.symbol}
           selectedTradeId={selectedTradeId}
           evidence={evidence}
           tool={tool}

@@ -49,6 +49,13 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('GXT submits, simulates, saves and displays a warmup-context trade', async ({ page }) => {
+  await page.addInitScript(() => {
+    const drawText = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (label, ...args) {
+      if (label.startsWith('Profile SMT')) this.canvas.dataset.profileSmt = label
+      return drawText.call(this, label, ...args)
+    }
+  })
   await page.goto('/')
   await expect(page.locator(OVERLAY).first()).toBeVisible()
   const responsePromise = page.waitForResponse(isFinishedRun)
@@ -62,6 +69,10 @@ test('GXT submits, simulates, saves and displays a warmup-context trade', async 
   await expect(row).toHaveCount(1)
   await expect(row).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('GXT research · #1 long NQ')).toBeVisible()
+  await expect(page.getByText('Key levels', { exact: true })).toBeVisible()
+  await expect(page.getByText('SMT used for entry', { exact: true })).toBeVisible()
+  await expect(page.locator('canvas[data-profile-smt="Profile SMT · 4h · ES"]')).toHaveCount(1)
+  await expect(page.locator('canvas[data-profile-smt="Profile SMT · 4h · NQ"]')).toHaveCount(1)
   // The run's trades are reachable from the stepper, and results read in R.
   await expect(page.getByText('Trade 1 of 1')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Next trade' })).toBeInViewport()

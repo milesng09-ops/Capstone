@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from app.analysis.smt import find_smt_divergences
 from app.analysis.structure import find_swing_points
 from app.models.domain import Candle
-from app.models.schemas import GxtEvidence, GxtSettings
+from app.models.schemas import GxtEvidence, GxtSettings, GxtSmtWitness
 from app.services.aggregation_service import bucket_start
 from app.utils.intervals import HOUR_MS, interval_ms
 
@@ -78,6 +78,16 @@ def hourly_profiles(candles: list[Candle], step: int, as_of: int) -> dict[int, C
     return result
 
 
+def _profile_witness(c1, c2, r1, r2, *, interval, long):
+    side = "low" if long else "high"
+    return GxtSmtWitness(
+        stage="profile", interval=interval, reference_symbol=r1.symbol,
+        start_time=c1.time, end_time=c2.time,
+        primary_start_price=getattr(c1, side), primary_end_price=getattr(c2, side),
+        reference_start_price=getattr(r1, side), reference_end_price=getattr(r2, side),
+    )
+
+
 def find_c2_continuations(candles, references, *, interval, settings, tick_size, start, end):
     """Source-linked subset: new 4H open inside 1H C3 after a closed C2 reversal.
 
@@ -117,13 +127,15 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
             stats['direction_rejected'] += 1
             continue
         stats['sweep_reclaim_profiles'] += 1
-        divergent, opposed = [], []
+        divergent, opposed, profile_witnesses = [], [], []
         for symbol, ref in refs.items():
             r1, r2 = ref.get(c1.time), ref.get(c2.time)
             if r1 is None or r2 is None:
                 continue
             if r2.low >= r1.low if long else r2.high <= r1.high:
                 divergent.append(symbol)
+                if settings.require_cross_asset:
+                    profile_witnesses.append(_profile_witness(c1, c2, r1, r2, interval="1h", long=long))
             if r2.close < r2.open if long else r2.close > r2.open:
                 opposed.append(symbol)
         if settings.require_cross_asset and (not synchronized or not divergent):
@@ -138,7 +150,7 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
         target = previous.high if long else previous.low
         expiry = boundary + FOUR_HOURS
         cisd_level = cisd_time = None
-        smt_symbols, smt_start, smt_end = [], None, None
+        entry_witnesses = []
         if settings.entry_trigger == 'cisd':
             # Execution waits for the entry-timeframe CISD inside the new 4H
             # candle instead of buying or selling its open blind.
@@ -151,11 +163,11 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
             signal_index, cisd_level, cisd_time = found
             if settings.require_entry_smt:
                 smt = _entry_smt(candles, references, seed_from=c2.time, signal_index=signal_index,
-                                 long=long, strength=settings.entry_smt_strength)
+                                 long=long, strength=settings.entry_smt_strength, interval=interval)
                 if smt is None:
                     stats['no_entry_smt'] += 1
                     continue
-                smt_symbols, smt_start, smt_end = smt
+                entry_witnesses = smt
             confirmed = candles[signal_index].time + step
         else:
             signal_index, confirmed = first - 1, boundary
@@ -176,12 +188,17 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
                 'The new 4H candle opens at the start of 1H C3; the swing is already confirmed before entry.',
                 'Research execution: next 4H open, stop beyond 1H C2, target the prior 4H extreme; validate entry reward/risk.',
             ]
+        first_entry = min(entry_witnesses, key=lambda w: w.end_time, default=None)
         evidence = GxtEvidence(
             sequence_model='c2_continuation', direction=direction, profile='1h_c2_sweep_reclaim',
             context_start=stamp, context_end=boundary, confirmed_at=confirmed,
             signal_bar_time=candles[signal_index].time, swept_level=c1.low if long else c1.high,
             stop_price=stop, target_price=target, cisd_level=cisd_level, cisd_candle_time=cisd_time,
-            entry_smt_symbols=smt_symbols, entry_smt_start_time=smt_start, entry_smt_end_time=smt_end,
+            swept_candle_time=c1.time, cisd_close_price=candles[signal_index].close if cisd_level is not None else None,
+            smt_witnesses=[*profile_witnesses, *entry_witnesses],
+            entry_smt_symbols=[w.reference_symbol for w in entry_witnesses],
+            entry_smt_start_time=first_entry.start_time if first_entry else None,
+            entry_smt_end_time=first_entry.end_time if first_entry else None,
             reference_symbols=divergent, opposed_close_symbols=opposed,
             entry_session_ny=local.isoformat(),
             source_links=['https://www.youtube.com/watch?v=BueHY7EFUx0&t=86',
@@ -247,7 +264,7 @@ def _cisd_step(bar: Candle, long: bool, level: float | None, level_time: int | N
     return level, level_time
 
 
-def _entry_smt(candles, references, *, seed_from, signal_index, long, strength):
+def _entry_smt(candles, references, *, seed_from, signal_index, long, strength, interval):
     """Stage two of the two-stage SMT: a swing SMT on the entry timeframe.
 
     Stage one is the 4H/1H sweep that a comparison market did not join.
@@ -256,8 +273,7 @@ def _entry_smt(candles, references, *, seed_from, signal_index, long, strength):
     at least one *valid* divergence with the trade's bias -- bullish at lows
     for a long, bearish at highs for a short.  Swings are found on that
     window alone and must be confirmed by the CISD candle, so nothing after
-    the entry is ever read.  Returns (symbols, start time, end time) of the
-    earliest-confirmed divergence per symbol, or None.
+    the entry is ever read.  Keeps the earliest-confirmed divergence for each comparison market.
     """
     times = [bar.time for bar in candles]
     window = candles[bisect_left(times, seed_from):signal_index + 1]
@@ -277,11 +293,13 @@ def _entry_smt(candles, references, *, seed_from, signal_index, long, strength):
         ]
         if divergences:
             first = min(divergences, key=lambda d: d.confirmed_time)
-            found.append((symbol, first.start_time, first.end_time))
-    if not found:
-        return None
-    first = min(found, key=lambda item: item[2])
-    return [symbol for symbol, _, _ in found], first[1], first[2]
+            found.append(GxtSmtWitness(
+                stage="entry", interval=interval, reference_symbol=symbol,
+                start_time=first.start_time, end_time=first.end_time,
+                primary_start_price=first.primary_start_price, primary_end_price=first.primary_end_price,
+                reference_start_price=first.reference_start_price, reference_end_price=first.reference_end_price,
+            ))
+    return found or None
 
 
 def find_gxt_signals(
@@ -327,7 +345,7 @@ def find_gxt_signals(
             stats["direction_rejected"] += 1
             continue
         stats["sweep_reclaim_profiles"] += 1
-        divergent, opposed = [], []
+        divergent, opposed, profile_witnesses = [], [], []
         missing = False
         for symbol, reference in ref_profiles.items():
             r1, r2 = reference.get(c1.time), reference.get(c2.time)
@@ -336,6 +354,8 @@ def find_gxt_signals(
                 continue
             if (r2.low >= r1.low if long else r2.high <= r1.high):
                 divergent.append(symbol)
+                if settings.require_cross_asset:
+                    profile_witnesses.append(_profile_witness(c1, c2, r1, r2, interval="4h", long=long))
             if (r2.close < r2.open if long else r2.close > r2.open):
                 opposed.append(symbol)
         if settings.require_cross_asset and (missing or not divergent):
@@ -370,7 +390,7 @@ def find_gxt_signals(
                 stats["invalidated_before_confirmation"] += 1
                 break
             bottom = top = cisd_level = cisd_time = None
-            smt_symbols, smt_start, smt_end = [], None, None
+            entry_witnesses = []
             if cisd:
                 broken = level is not None and _closes_through(bar, level, long)
                 cisd_level, cisd_time = level, level_time
@@ -379,13 +399,13 @@ def find_gxt_signals(
                     continue
                 if settings.require_entry_smt:
                     smt = _entry_smt(candles, references, seed_from=stamp, signal_index=index,
-                                     long=long, strength=settings.entry_smt_strength)
+                                     long=long, strength=settings.entry_smt_strength, interval=interval)
                     if smt is None:
                         # One attempt per setup: a CISD without its SMT is not
                         # replaced by a later, better-looking one.
                         stats["no_entry_smt"] += 1
                         break
-                    smt_symbols, smt_start, smt_end = smt
+                    entry_witnesses = smt
             else:
                 if index < first + 2:
                     continue
@@ -418,13 +438,18 @@ def find_gxt_signals(
                 confirmation = "After C2 closed, a three-candle displacement gap confirmed on the entry timeframe."
                 execution = ("Enter the next open; stop beyond C2, target the opposite C1 extreme. "
                              "Minimum reward/risk checked at entry.")
+            first_entry = min(entry_witnesses, key=lambda w: w.end_time, default=None)
             evidence = GxtEvidence(
                 direction=direction, profile="bullish_sweep_reclaim" if long else "bearish_sweep_reclaim",
                 context_start=c1.time, context_end=known, confirmed_at=confirmed,
                 signal_bar_time=bar.time, swept_level=c1.low if long else c1.high,
                 stop_price=stop, target_price=target, gap_bottom=bottom, gap_top=top,
                 cisd_level=cisd_level, cisd_candle_time=cisd_time,
-                entry_smt_symbols=smt_symbols, entry_smt_start_time=smt_start, entry_smt_end_time=smt_end,
+                swept_candle_time=c1.time, cisd_close_price=bar.close if cisd_level is not None else None,
+                smt_witnesses=[*profile_witnesses, *entry_witnesses],
+                entry_smt_symbols=[w.reference_symbol for w in entry_witnesses],
+                entry_smt_start_time=first_entry.start_time if first_entry else None,
+                entry_smt_end_time=first_entry.end_time if first_entry else None,
                 reference_symbols=divergent, opposed_close_symbols=opposed,
                 entry_session_ny=local.isoformat(),
                 steps=[

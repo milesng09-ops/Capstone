@@ -213,6 +213,8 @@ interface Props {
   /** Simulated trades taken on *this* instrument. */
   trades: Trade[]
   strategyLabel?: string
+  gxtTradeSymbol?: string
+  gxtSmtWitnesses?: GxtEvidence['smt_witnesses']
   gxtEvidence?: GxtEvidence
   selectedTradeId: string | null
   /** Detections behind the selected trade, or null when none is selected. */
@@ -330,6 +332,8 @@ export function ChartOverlay({
   trades,
   strategyLabel,
   gxtEvidence,
+  gxtSmtWitnesses,
+  gxtTradeSymbol,
   selectedTradeId,
   evidence,
   tool,
@@ -702,15 +706,45 @@ export function ChartOverlay({
     // with: entry in the middle, risk one side, reward the other, running the
     // length of the hold.
     const projected: ProjectedPosition[] = []
+    const evidenceLine = (start: number, end: number, p1: number, p2: number, label: string, colour: string) => {
+      const x1 = xOfDrawing(start), x2 = xOfDrawing(end), y1 = yOf(p1), y2 = yOf(p2)
+      if (x1 == null || x2 == null || y1 == null || y2 == null) return
+      ctx.save()
+      ctx.strokeStyle = colour
+      ctx.fillStyle = colour
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(x1, y1)
+      ctx.lineTo(Math.max(x1 + 2, x2), y2)
+      ctx.stroke()
+      ctx.font = '10px ui-monospace, monospace'
+      ctx.fillText(label, x2 + 3, y2 - 4)
+      ctx.restore()
+    }
+    for (const w of gxtSmtWitnesses ?? []) {
+      const primary = symbol === gxtTradeSymbol
+      if (!primary && symbol !== w.reference_symbol) continue
+      evidenceLine(w.start_time, w.end_time,
+        primary ? w.primary_start_price : w.reference_start_price,
+        primary ? w.primary_end_price : w.reference_end_price,
+        `${w.stage === 'profile' ? 'Profile' : 'Entry'} SMT · ${w.interval} · ${primary ? w.reference_symbol : gxtTradeSymbol}`, palette.accent)
+    }
+    if (gxtEvidence) {
+      const exit = trades.find(t => t.id === selectedTradeId)?.exit_time ?? gxtEvidence.confirmed_at
+      const tf = gxtEvidence.sequence_model === 'c2_continuation' ? '1H' : '4H'
+      const side = gxtEvidence.direction === 'long' ? 'low' : 'high'
+      evidenceLine(gxtEvidence.swept_candle_time ?? gxtEvidence.context_end, gxtEvidence.confirmed_at,
+        gxtEvidence.swept_level, gxtEvidence.swept_level, `${tf} swept ${side}`, palette.text)
+      evidenceLine(gxtEvidence.context_end, exit, gxtEvidence.target_price, gxtEvidence.target_price,
+        '4H target', palette.bull)
+    }
     if (gxtEvidence && gxtEvidence.gap_bottom != null && gxtEvidence.gap_top != null) {
       // The gap becomes actionable only at confirmation. Never draw it as
       // available throughout the earlier 4H context.
       const left = xOfDrawing(gxtEvidence.confirmed_at)
       const right = xOfDrawing(trades.find(t => t.id === selectedTradeId)?.exit_time ?? gxtEvidence.confirmed_at)
-      const contextX = xOfDrawing(gxtEvidence.context_end)
       const top = yOf(gxtEvidence.gap_top)
       const bottom = yOf(gxtEvidence.gap_bottom)
-      const level = yOf(gxtEvidence.swept_level)
       if (left != null && right != null && top != null && bottom != null) {
         ctx.save()
         ctx.fillStyle = palette.bull
@@ -720,15 +754,6 @@ export function ChartOverlay({
         ctx.fillStyle = palette.text
         ctx.font = '10px ui-monospace, monospace'
         ctx.fillText('GXT research confirmation gap', left, Math.min(top, bottom) - 4)
-        if (level != null) {
-          ctx.strokeStyle = palette.text
-          ctx.setLineDash([4, 3])
-          ctx.beginPath()
-          ctx.moveTo(contextX ?? left, level)
-          ctx.lineTo(left, level)
-          ctx.stroke()
-          ctx.fillText('4H swept level', left, level - 4)
-        }
         ctx.restore()
       }
     }
@@ -864,6 +889,8 @@ export function ChartOverlay({
     trades,
     strategyLabel,
     gxtEvidence,
+    gxtSmtWitnesses,
+    gxtTradeSymbol,
     candles,
     chipTop,
     legendClear,

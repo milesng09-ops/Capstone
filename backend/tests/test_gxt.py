@@ -238,6 +238,14 @@ async def test_continuation_simulates_and_reloads_real_trade(short, isolated_db)
 
 
 @pytest.mark.asyncio
+async def test_rulebook_rejects_hourly_fills_before_fetch():
+    req = request(require_rulebook_etf=True, entry_interval="1h")
+    req.interval = "5m"
+    with pytest.raises(BacktestValidationError, match="rulebook execution"):
+        await BacktestService(FakeFeed()).run(req, "rulebook-etf")
+
+
+@pytest.mark.asyncio
 async def test_explicit_execution_interval_overrides_display_chart(isolated_db):
     class CheckingFeed(FakeFeed):
         async def get_series_for_analysis(self, symbol, interval, start, end):
@@ -497,6 +505,14 @@ def test_entry_smt_is_required_before_the_cisd(short):
     assert e.entry_smt_symbols == ["ES"]
     assert (e.entry_smt_start_time, e.entry_smt_end_time) == (BASE + 5 * HOUR_MS, BASE + 9 * HOUR_MS)
     assert e.entry_smt_end_time < e.confirmed_at
+    profile, entry = e.smt_witnesses
+    assert (profile.stage, profile.interval, profile.primary_start_price) == ("profile", "4h", e.swept_level)
+    assert (entry.stage, entry.reference_symbol, entry.interval) == ("entry", "ES", "1h")
+    field = "high" if short else "low"
+    ref = smt_reference(bars, short)
+    assert (entry.primary_start_price, entry.primary_end_price) == (getattr(bars[5], field), getattr(bars[9], field))
+    assert (entry.reference_start_price, entry.reference_end_price) == (getattr(ref[5], field), getattr(ref[9], field))
+    assert e.cisd_close_price == next(b.close for b in bars if b.time == e.signal_bar_time)
 
 
 def test_cisd_without_entry_smt_is_rejected_once():

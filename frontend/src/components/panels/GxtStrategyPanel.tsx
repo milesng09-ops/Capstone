@@ -27,7 +27,10 @@ export function GxtStrategyPanel() {
   const entryTrigger = gxt.entry_trigger ?? 'cisd'
   const cisd = entryTrigger === 'cisd'
   const entryInterval = gxt.entry_interval ?? interval
-  const supported = ['1m', '2m', '3m', '5m', '15m', '30m', '1h'].includes(entryInterval)
+  const intervals = gxt.require_rulebook_etf
+    ? (['1m', '3m', '5m'] as const)
+    : (['1m', '2m', '3m', '5m', '15m', '30m', '1h'] as const)
+  const supported = intervals.some(value => value === entryInterval)
   const missingReference = gxt.require_cross_asset && symbols.length < 2
   const start =
     testWindow?.start_time ??
@@ -59,7 +62,7 @@ export function GxtStrategyPanel() {
             : "Fetches any missing history from Massive at its free-tier pace (5 requests a minute), so a long window can take minutes. If Massive refuses further requests, the run continues on the stored candles."}
         </p>
         <Button size="sm" variant="secondary" disabled={run.isPending} onClick={state.loadGxtExampleWeek}>
-          Load example week · NQ / ES · July 6–12, 2026 UTC
+          Load example week · 1H research baseline · NQ / ES · July 6–12, 2026 UTC
         </Button>
         <SelectField label="Sequence variant" value={sequenceModel}
           options={[{ value: 'c2_continuation', label: '4H continuation / 1H C2 (lesson subset)' },
@@ -99,9 +102,13 @@ export function GxtStrategyPanel() {
           {' '}4H context is built from complete chart candles on the 18:00 New York session grid.
           One entry attempt per profile; expires before the next 4H close.
         </p>
+        <ToggleField label="Use GXT rulebook execution timeframes" checked={Boolean(gxt.require_rulebook_etf)}
+          hint="H4+ sets context. M90, H1, M30 and M15 align the swing. Execute on M5, M3 or M1. The scanner currently checks only the documented research subset."
+          onChange={(enabled) => state.updateGxt({ require_rulebook_etf: enabled,
+            ...(enabled && !['1m', '3m', '5m'].includes(entryInterval) ? { entry_interval: '5m' } : {}) })} />
         <SelectField label="Entry timeframe" value={gxt.entry_interval ?? 'chart'}
           options={[{ value: 'chart', label: `Use chart (${interval})` },
-            ...(['1m', '2m', '3m', '5m', '15m', '30m', '1h'] as const).map(value => ({ value, label: value }))]}
+            ...intervals.map(value => ({ value, label: value }))]}
           onChange={(value) => state.updateGxt({ entry_interval: value === 'chart' ? null : value as NonNullable<typeof gxt.entry_interval> })} />
         <p className="text-2xs text-muted-foreground">4H context stays fixed. Entry confirmation and execution use {entryInterval} candles, independent of the displayed chart.</p>
         {!continuation && entryInterval === '1h' && <p className="text-2xs text-amber-300">1h entries allow only three closed candles before the 4H opportunity expires. The 12-bar setting cannot extend that expiry. Select a finer entry timeframe to test lower-timeframe confirmations.</p>}
@@ -151,7 +158,7 @@ export function GxtStrategyPanel() {
         </Disclosure>
       </div>
       <div className="mt-3 shrink-0 space-y-2 border-t border-border pt-3">
-        {!supported && <p className="text-2xs text-amber-300">Choose a supported 1m–1h chart interval (90m is unsupported).</p>}
+        {!supported && <p className="text-2xs text-amber-300">Choose an entry timeframe of {intervals.join(', ')}.</p>}
         {missingReference && <p className="text-2xs text-amber-300">Enable an ES, NQ or YM comparison chart.</p>}
         <RunProgress />
         {runError && !running && <p role="alert" className="text-2xs text-bear">{runError}</p>}

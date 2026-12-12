@@ -214,7 +214,10 @@ class TestSettledContracts:
             return [bar(end_ms - 3_600_000)]
 
         monkeypatch.setattr(provider, "_fetch_contract", fetch)
-        end = datetime.now(tz=timezone.utc)
+        # Keep this single-contract test off the quarterly roll, and keep its
+        # final candle current relative to the provider's settlement clock.
+        end = datetime(2026, 7, 22, 15, tzinfo=timezone.utc)
+        monkeypatch.setattr("app.providers.massive_provider.now_ms", lambda: int(end.timestamp() * 1000))
         start = datetime.fromtimestamp(end.timestamp() - 3 * 86_400, tz=timezone.utc)
 
         await provider.get_bars("ES", "1h", start, end)

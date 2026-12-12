@@ -218,10 +218,15 @@ class TestSettledContracts:
         start = datetime.fromtimestamp(end.timestamp() - 3 * 86_400, tz=timezone.utc)
 
         await provider.get_bars("ES", "1h", start, end)
+        first_call = list(asked)
+        asked.clear()
         await provider.get_bars("ES", "1h", start, end)
 
-        # Its last bars are still forming; a memo would freeze them.
-        assert len(asked) == 2
+        # Its last bars are still forming; a memo would freeze them. In a
+        # roll week the window also holds the settled contract, which the
+        # first call fetches and the second rightly takes from memory, so
+        # only the forming one -- the last asked -- must be asked again.
+        assert asked == [first_call[-1]]
 
 
 # --------------------------------------------------------------------------

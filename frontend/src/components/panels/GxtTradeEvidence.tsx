@@ -3,7 +3,9 @@ import { useTimeZone } from '@/store/workspace'
 import { formatR, rMultiple } from '@/lib/trades'
 import { formatDateTime, formatPercent, formatPrice } from '@/utils/format'
 
-export function GxtTradeEvidence({ trade, evidence }: { trade: Trade; evidence?: GxtEvidence }) {
+export function GxtTradeEvidence({ trade, evidence, heldThroughBreak = false }: {
+  trade: Trade; evidence?: GxtEvidence; heldThroughBreak?: boolean
+}) {
   useTimeZone()
   const continuation = evidence?.sequence_model === 'c2_continuation'
   const side = trade.direction === 'long' ? 'low' : 'high'
@@ -56,7 +58,9 @@ export function GxtTradeEvidence({ trade, evidence }: { trade: Trade; evidence?:
           {' '}This observation alone is not a verified PSP or Strength Switch.</p>
       </> : <p>No saved sequence evidence is available for this trade.</p>}
       {trade.same_bar_ambiguity && <p>Stop and target touched in one candle; stop assumed first.</p>}
-      {trade.exit_reason === 'end_of_data' && <p>Trade truncated at the end of available contiguous data.</p>}
+      {trade.exit_reason === 'end_of_data' && (heldThroughBreak
+        ? <p>Trade truncated at the end of available contiguous data.</p>
+        : <p>Trade truncated at the end of available contiguous data, often the daily session break. The setting "Hold through the session break" lets a trade run on past that break to its stop, target or time limit.</p>)}
     </div>
   )
 }

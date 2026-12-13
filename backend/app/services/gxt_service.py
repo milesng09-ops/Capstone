@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import uuid
 import logging
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import anyio
 
@@ -15,12 +17,36 @@ from app.database.repository import create_backtest
 from app.database.session import session_scope
 from app.models.db_models import BacktestRow, PatternMatchRow, TradeRow
 from app.models.schemas import BacktestRequest, BacktestResponse, GxtRunDetails, PatternMatchOut
+from app.providers.futures_calendar import EXCHANGE_TIMEZONE
 from app.providers.instruments import get_instrument
+from app.providers.trading_hours import is_trading_minute
 from app.services import progress
 from app.providers.base import ProviderRateLimitError
 from app.providers.quota_policy import cached_massive_on_limit
 from app.utils.intervals import DAY_MS, interval_ms
 from app.utils.timeutils import now_ms
+
+_EXCHANGE_TZ = ZoneInfo(EXCHANGE_TIMEZONE)
+
+
+def _is_daily_break(previous_time: int, next_time: int, step: int) -> bool:
+    """Whether every candle missing between two bars is the daily 16:00 CT halt.
+
+    Only the plain Monday to Thursday maintenance halt qualifies. The weekend
+    (Friday close), CME holidays and any hole while the market was open are
+    missing history for this rule, and a trade stays cut there.
+    """
+
+    missing = previous_time + step
+    if missing >= next_time:
+        return False
+    while missing < next_time:
+        local = datetime.fromtimestamp(missing / 1000, tz=timezone.utc).astimezone(_EXCHANGE_TZ)
+        if local.hour != 16 or local.weekday() > 3 or is_trading_minute(local):
+            return False
+        missing += step
+    return True
+
 
 #: Rejections from the optional context filters (Miles's notes, 12 Dec 2026),
 #: named the way the panel names them.
@@ -160,6 +186,7 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
         details = GxtRunDetails(version='gxt-c2-continuation-v2' if continuation else 'gxt-research-v1', diagnostics=diagnostics, cached_only=cached_only)
         trades, matches = [], []
         previous_exit = -1
+        cut_at_break_count = 0
         for rank, signal in enumerate(signals, start=1):
             match_id = str(uuid.uuid4())
             e = signal.evidence
@@ -190,9 +217,20 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
                 })
                 # Stop before missing history. Treating a later candle as the
                 # very next observation would conceal unknown stop/target hits.
+                # The daily 16:00 CT halt is not missing history: when the
+                # setting is on the trade carries on across it to its stop,
+                # target or time limit. Weekends, holidays and holes in open
+                # market hours always cut the trade.
+                hold_through_break = request.gxt.hold_through_session_break
                 last = index + 1
+                cut_at_break = False
                 while last < min(len(candles), index + rules.maximum_holding_bars):
                     if candles[last].time != candles[last - 1].time + step:
+                        cut_at_break = _is_daily_break(candles[last - 1].time, candles[last].time, step)
+                        if cut_at_break and hold_through_break:
+                            cut_at_break = False
+                            last += 1
+                            continue
                         break
                     last += 1
                 simulated, skipped = BacktestEngine(candles[:last], rules).run([
@@ -205,6 +243,7 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
                     trades.extend(simulated)
                     if simulated[0].exit_reason == "end_of_data":
                         diagnostics["trades_truncated_by_data"] = diagnostics.get("trades_truncated_by_data", 0) + 1
+                        cut_at_break_count += cut_at_break
             if reason:
                 details.skipped[match_id] = reason
             trade = simulated[0] if simulated else None
@@ -225,9 +264,18 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
                 + 'Only locally stored Massive CME Group prices were scanned; coverage may be incomplete. '
                 'No Yahoo, demo, interpolation or extra provider requests were used.'
             )
+        if diagnostics.get("trades_truncated_by_data"):
+            # The total keeps its old meaning; this is the part of it cut at the daily break.
+            diagnostics["of_which_cut_at_session_break"] = cut_at_break_count
         if any(r.quality == "demo" for r in series.values()):
             quality.append("Synthetic demo data: this is not evidence of market performance.")
         quality.append("Missing or shortened 4H buckets are excluded. Open trades stop at missing data and report end_of_data.")
+        if request.gxt.hold_through_session_break:
+            quality.append("Trades are held through the daily 16:00 Chicago break to their stop, target or time limit. Weekends and holidays still close a trade as end_of_data.")
+        elif cut_at_break_count:
+            quality.append(
+                f"{cut_at_break_count} trade(s) were closed at the last bar before the daily session break as end_of_data. "
+                "Switch on \"Hold through the session break\" to let them run to their stop, target or time limit.")
         quality.append("Continuous futures are not roll-adjusted; contract-roll jumps may create spurious setups.")
         summary = compute_metrics(
             trades, total_matches=len(matches), skipped_matches=len(details.skipped), data_quality=quality,

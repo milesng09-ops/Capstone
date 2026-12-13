@@ -8,11 +8,11 @@
  * let it look like one.
  */
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Info, TriangleAlert } from 'lucide-react'
 
 import { RunPicker } from '@/components/layout/RunPicker'
-import { EquityCurve } from '@/components/panels/EquityCurve'
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { TradeEvidence } from '@/components/panels/TradeEvidence'
 import { GxtTradeEvidence } from '@/components/panels/GxtTradeEvidence'
 import { TradesTable } from '@/components/panels/TradesTable'
@@ -34,6 +34,9 @@ import {
 } from '@/utils/format'
 
 type ResultTab = 'equity' | 'trades' | 'matches' | 'notes'
+
+// The chart library is the heaviest part of the page and only the equity tab needs it.
+const EquityCurve = lazy(() => import('@/components/panels/EquityCurve').then(m => ({ default: m.EquityCurve })))
 
 const TABS: { value: ResultTab; label: string }[] = [
   { value: 'equity', label: 'Equity' },
@@ -158,7 +161,13 @@ export function ResultsPanel() {
       )}
 
       <div className="flex min-h-[8rem] flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3">
-        {tab === 'equity' && <EquityCurve points={summary.equity_curve} />}
+        {tab === 'equity' && (
+          <ErrorBoundary label="Equity chart">
+            <Suspense fallback={<div className="flex h-full min-h-[12rem] items-center justify-center"><Spinner /></div>}>
+              <EquityCurve points={summary.equity_curve} />
+            </Suspense>
+          </ErrorBoundary>
+        )}
         {tab === 'trades' && (
           <>
             {summary.gxt && result.trades.length === 0 && (
@@ -182,7 +191,8 @@ export function ResultsPanel() {
             {selectedTrade && (
               <div className="max-h-[45%] shrink-0 overflow-y-auto">
                 {summary.gxt ? <GxtTradeEvidence trade={selectedTrade}
-                  evidence={summary.gxt.evidence[selectedTrade.pattern_match_id]} /> : <TradeEvidence
+                  evidence={summary.gxt.evidence[selectedTrade.pattern_match_id]}
+                  heldThroughBreak={Boolean(result.configuration.gxt?.hold_through_session_break)} /> : <TradeEvidence
                   trade={selectedTrade}
                   match={findMatch(result.matches, selectedTrade)}
                   rules={result.configuration.trade}

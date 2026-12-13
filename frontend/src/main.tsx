@@ -31,6 +31,15 @@ const queryClient = new QueryClient({
     },
   },
 })
+// A new deploy removes the old chunk files: reload to pick up the new ones. A
+// reload that did not help is not repeated within 10 s, so a chunk that is
+// really gone cannot loop; a later deploy in the same tab can reload again.
+window.addEventListener('vite:preloadError', () => {
+  const last = Number(sessionStorage.getItem('chunk-reload') ?? 0)
+  if (Date.now() - last < 10_000) return
+  sessionStorage.setItem('chunk-reload', String(Date.now()))
+  window.location.reload()
+})
 const removeErrorListeners = installErrorListeners()
 if (import.meta.hot) import.meta.hot.dispose(removeErrorListeners)
 

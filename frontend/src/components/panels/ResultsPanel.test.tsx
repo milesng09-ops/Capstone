@@ -436,3 +436,10 @@ describe('the saved runs, from the results panel (BUG-013)', () => {
     expect(screen.queryByRole('combobox', { name: /run/i })).toBeNull()
   })
 })
+
+it('loads the equity chart on demand when the Equity tab opens', { timeout: 20000 }, async () => {
+  show(SUMMARY)
+  fireEvent.click(screen.getByRole('button', { name: 'Equity' }))
+  expect(await screen.findByText(/no equity curve to draw/, {}, { timeout: 15000 })).toBeInTheDocument()
+  expect(screen.queryByRole('status')).toBeNull()
+})

@@ -190,8 +190,20 @@ choices, pending review against the user's chosen Garrett lessons.
    and maximum holding period. If overlap is off, another trade cannot enter
    on a bar during which the prior position exits. Stop simulation at missing
    history (including session breaks), reporting `end_of_data`; never assume
-   the unknown interval was safe. A full session calendar could relax this
-   conservatively restrictive behavior later.
+   the unknown interval was safe. This is the default and stays Miles's
+   deliberate conservative rule. The setting `hold_through_session_break`
+   (panel: "Hold through the session break", off by default, 13 Dec 2026)
+   relaxes it for the daily break only: a gap that is just the Monday to
+   Thursday 16:00 Chicago halt (17:00 New York, `trading_hours.py`) no longer
+   stops the trade, which runs on to its stop, target or maximum holding bars.
+   The weekend (Friday close), CME holidays and any hole while the market was
+   open still cut the trade as `end_of_data`, in both modes. After a break the
+   reopen bar can open beyond the stop or target; the fill is then that open,
+   not the level. The results keep `trades truncated by data` as the total of
+   all cuts and add `of which cut at session break` as the part of it cut at the
+   daily break (shown when there are cuts, 0 with the setting on), plus a
+   data-quality note. Maximum holding bars counts candles, so a trade held
+   across a break lasts one clock hour longer than its bar count says.
 
 Only the primary symbol trades; comparison markets supply context. Scan up to
 the user's requested end, clamped to now, and discard still-forming candles.

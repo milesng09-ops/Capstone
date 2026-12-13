@@ -149,6 +149,14 @@ export function GxtStrategyPanel() {
               ? [...(gxt.killzones ?? []), key]
               : (gxt.killzones ?? []).filter(k => k !== key) })} />)}
         </div>
+        <ToggleField label="Hold through the session break" checked={Boolean(gxt.hold_through_session_break)}
+          onChange={(hold_through_session_break) => state.updateGxt({ hold_through_session_break })} />
+        <p className="text-2xs leading-relaxed text-muted-foreground">
+          Off (default): a trade still open at the daily break (4:00 pm Chicago, 5:00 pm New York) is closed at the last
+          bar before it as "End of data". On: it runs on across that break to its stop, target or time limit; the
+          price can reopen beyond its stop or target, and it then fills at the reopen price. Weekends and holidays
+          still end the trade.
+        </p>
         <div className="grid grid-cols-2 gap-2">
           <NumberField label="Minimum reward/risk" value={gxt.minimum_reward_risk} min={0.1} max={20} step={0.1}
             onChange={(minimum_reward_risk) => state.updateGxt({ minimum_reward_risk })} />

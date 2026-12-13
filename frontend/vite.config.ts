@@ -27,7 +27,6 @@ export default defineConfig({
         manualChunks: {
           charts: ['lightweight-charts'],
           vendor: ['react', 'react-dom', 'react-router-dom'],
-          viz: ['recharts'],
         },
       },
     },

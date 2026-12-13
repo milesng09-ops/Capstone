@@ -138,4 +138,32 @@ describe('GXT research workflow', () => {
     expect(gxt.killzones).toEqual(['new_york_am'])
     expect(gxt.require_c2_body).toBe(true)
   })
+
+  it('keeps the daily-break cut by default and sends the hold option when switched on', () => {
+    render(<GxtStrategyPanel />)
+    const hold = screen.getByRole('switch', { name: /Hold through the session break/ })
+    expect(hold).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Backtest GXT research' }))
+    expect(mutate.mock.calls[0][0].gxt.hold_through_session_break).toBeFalsy()
+    fireEvent.click(hold)
+    fireEvent.click(screen.getByRole('button', { name: 'Backtest GXT research' }))
+    expect(mutate.mock.calls[1][0].gxt.hold_through_session_break).toBe(true)
+  })
+
+  it('shows what the break switch does as visible text, not only on hover', () => {
+    render(<GxtStrategyPanel />)
+    expect(screen.getByText(/runs on across that break to its stop, target or time limit/)).toBeVisible()
+    expect(screen.getByText(/Weekends and holidays\s+still end the trade/)).toBeInTheDocument()
+  })
+
+  it('suggests the break setting on an End of data trade only when the run had it off', () => {
+    const trade = { trade_number: 1, direction: 'long', symbol: 'NQ', entry_price: 109,
+      stop_price: 97.75, target_price: 130, same_bar_ambiguity: false,
+      exit_reason: 'end_of_data' } as Trade
+    const { rerender } = render(<GxtTradeEvidence trade={trade} />)
+    expect(screen.getByText(/Hold through the session break/)).toBeInTheDocument()
+    rerender(<GxtTradeEvidence trade={trade} heldThroughBreak />)
+    expect(screen.getByText(/truncated at the end of available contiguous data/)).toBeInTheDocument()
+    expect(screen.queryByText(/Hold through the session break/)).not.toBeInTheDocument()
+  })
 })

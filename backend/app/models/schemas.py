@@ -464,6 +464,12 @@ class GxtSettings(BaseModel):
     #: Named session windows (app.analysis.sessions) the confirmation must
     #: fall in; empty means no killzone filter.
     killzones: list[Literal["asia", "london", "new_york_am", "new_york_pm"]] = Field(default_factory=list)
+    #: Off (the default, Miles's deliberate conservative rule): a trade still
+    #: open at the daily session break is closed at the last bar before it as
+    #: ``end_of_data``. On: it carries on across scheduled closures (daily break,
+    #: weekend, holidays) to its stop, target or maximum holding time. A hole
+    #: in the data while the market was open still cuts the trade.
+    hold_through_session_break: bool = False
 
     @model_validator(mode="after")
     def _trigger_fits_model(self) -> "GxtSettings":

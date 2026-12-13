@@ -259,6 +259,8 @@ export interface GxtSettings {
   /** Continuation only: C2 must close in the trade's direction too. */
   require_c2_body?: boolean
   killzones?: GxtKillzone[]
+  /** Off by default (Miles's conservative rule): trades open at the daily break are closed there as 'End of data'. */
+  hold_through_session_break?: boolean
 }
 
 export type GxtKillzone = 'asia' | 'london' | 'new_york_am' | 'new_york_pm'

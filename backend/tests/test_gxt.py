@@ -623,3 +623,146 @@ def test_killzones_filter_the_confirmation_time():
     if inside:
         found, _ = run(market(), killzones=inside)
         assert found[0].evidence.killzone == SESSIONS[inside[0]].label
+
+
+# --- Hold through the session break (BUG-Miles-01, 13 Dec 2026) -------------
+# Seeded demo prices, 1 Jun to 25 Jul 2026, 5m, previous-day target: five of
+# eleven trades are still open at the daily break. Two of them (22 Jun and
+# 6 Jul) reach their stop or target within a day of it.
+
+def _demo_break_request(**gxt):
+    from app.models.schemas import TradeRules as Rules
+    start = int(datetime.fromisoformat("2026-06-01T00:00:00+00:00").timestamp() * 1000)
+    end = int(datetime.fromisoformat("2026-07-25T00:00:00+00:00").timestamp() * 1000)
+    return BacktestRequest(
+        strategy="gxt_research", primary_symbol="NQ", symbols=["NQ", "ES"], interval="5m",
+        selection=SelectionSpec(start_time=start, end_time=end),
+        search=SearchSettings(lookback_start=start, lookback_end=end),
+        trade=Rules(fee_percent=0, slippage_percent=0, maximum_holding_bars=288),
+        gxt=GxtSettings(entry_interval="5m", sequence_model="legacy_gap", entry_trigger="cisd",
+                        require_cross_asset=False, require_entry_smt=False,
+                        target_mode="previous_day", **gxt),
+    )
+
+
+def _demo_series():
+    from app.services.demo_data import build_demo_dataset, candles_from_rows
+    return {s: candles_from_rows(s, build_demo_dataset(s)["bars"]) for s in ("NQ", "ES")}
+
+
+def _demo_feed(series=None):
+    series = series or _demo_series()
+
+    class Feed:
+        async def get_series_for_analysis(self, symbol, interval, start, end):
+            return BarsResult(symbol=symbol, interval=interval, provider="demo", cached=True,
+                              fallback_active=False, quality="demo", bars=series[symbol])
+    return Feed()
+
+
+def _ny(ms):
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(ms / 1000, ZoneInfo("America/New_York")).strftime("%m-%d %H:%M")
+
+
+@pytest.mark.asyncio
+async def test_default_still_cuts_open_trades_at_the_session_break(isolated_db):
+    result = await BacktestService(_demo_feed()).run(_demo_break_request(), "break-default")
+    assert result.configuration.gxt.hold_through_session_break is False
+    cut = [t for t in result.trades if t.exit_reason == "end_of_data"]
+    assert len(result.trades) == 11 and len(cut) == 5
+    assert {_ny(t.exit_time)[6:] for t in cut} == {"16:55"}
+    # The total keeps its old meaning; the break is a part of it.
+    assert result.summary.gxt.diagnostics["trades_truncated_by_data"] == 5
+    assert result.summary.gxt.diagnostics["of_which_cut_at_session_break"] == 5
+    assert any("5 trade(s) were closed at the last bar before the daily session break" in q
+               for q in result.summary.data_quality)
+
+
+@pytest.mark.asyncio
+async def test_hold_through_session_break_lets_the_five_trades_finish(isolated_db):
+    cut = await BacktestService(_demo_feed()).run(_demo_break_request(), "break-default")
+    held = await BacktestService(_demo_feed()).run(
+        _demo_break_request(hold_through_session_break=True), "break-hold")
+    assert len(held.trades) == 11
+    assert "trades_truncated_by_data" not in held.summary.gxt.diagnostics
+    assert any("Weekends and holidays still close a trade" in q for q in held.summary.data_quality)
+    assert all(t.exit_reason != "end_of_data" for t in held.trades)
+    cut_entries = {t.entry_time: t for t in cut.trades if t.exit_reason == "end_of_data"}
+    after = {t.entry_time: t for t in held.trades if t.entry_time in cut_entries}
+    assert len(after) == 5
+    assert all(after[k].exit_time > cut_entries[k].exit_time for k in cut_entries)
+    # The two the hunter found: 22 Jun hits its stop at 18:00 (right after the
+    # reopen) and 6 Jul reaches its target at 23:00 New York.
+    outcomes = {_ny(t.exit_time): t.exit_reason for t in after.values()}
+    assert outcomes["06-22 18:00"] == "stop_loss"
+    assert outcomes["07-06 23:00"] == "take_profit"
+    # Trades that never reached the break are identical in both modes.
+    same = {(t.entry_time, t.exit_time, t.exit_reason) for t in cut.trades if t.exit_reason != "end_of_data"}
+    assert same <= {(t.entry_time, t.exit_time, t.exit_reason) for t in held.trades}
+
+
+def test_only_the_daily_halt_counts_as_the_break():
+    from app.services.gxt_service import _is_daily_break
+    step = 5 * 60_000
+    def t(text):
+        return int(datetime.fromisoformat(text).timestamp() * 1000)
+    # Tuesday 16:55 -> 18:00 New York: the daily halt (16:00-17:00 Chicago).
+    assert _is_daily_break(t("2026-06-23T20:55:00+00:00"), t("2026-06-23T22:00:00+00:00"), step)
+    # Friday close to Sunday reopen: the weekend, not the break.
+    assert not _is_daily_break(t("2026-06-26T20:55:00+00:00"), t("2026-06-28T22:00:00+00:00"), step)
+    # Friday's own 16:00 halt is the start of the weekend.
+    assert not _is_daily_break(t("2026-06-26T20:55:00+00:00"), t("2026-06-26T22:00:00+00:00"), step)
+    # A holiday (Thanksgiving 2026: closed from 12:00 Chicago) is not the break.
+    assert not _is_daily_break(t("2026-11-26T17:55:00+00:00"), t("2026-11-26T23:00:00+00:00"), step)
+    # A hole in the middle of Tuesday's session is missing history.
+    assert not _is_daily_break(t("2026-06-23T14:00:00+00:00"), t("2026-06-23T14:15:00+00:00"), step)
+    # A break that is cut short at one end is still missing history.
+    assert not _is_daily_break(t("2026-06-23T20:55:00+00:00"), t("2026-06-23T22:30:00+00:00"), step)
+
+
+@pytest.mark.asyncio
+async def test_held_trade_fills_at_the_reopen_open_when_price_gaps(isolated_db):
+    # Holding across the break is not risk free: the reopen bar can open beyond
+    # the stop or target, and the fill is that open, never the level itself.
+    series = _demo_series()
+    cut = await BacktestService(_demo_feed(series)).run(_demo_break_request(), "gap-cut")
+    held = await BacktestService(_demo_feed(series)).run(
+        _demo_break_request(hold_through_session_break=True), "gap-held")
+    cut_by_entry = {t.entry_time: t for t in cut.trades if t.exit_reason == "end_of_data"}
+    nq = series["NQ"]
+    index = {c.time: i for i, c in enumerate(nq)}
+    forced = 0
+    for trade in held.trades:
+        c = cut_by_entry.get(trade.entry_time)
+        if c is None:
+            continue
+        reopen = index[c.exit_time] + 1
+        for kind in ("stop", "target"):
+            level = trade.stop_price if kind == "stop" else trade.target_price
+            beyond = (kind == "target") == (trade.direction == "long")
+            gap_open = level + (25.0 if beyond else -25.0)
+            bars = list(nq)
+            bar = bars[reopen]
+            bars[reopen] = bar.model_copy(update={
+                "open": gap_open, "high": max(bar.high, gap_open), "low": min(bar.low, gap_open)})
+            forced_run = await BacktestService(_demo_feed({**series, "NQ": bars})).run(
+                _demo_break_request(hold_through_session_break=True), f"gap-{kind}")
+            same = next(x for x in forced_run.trades if x.entry_time == trade.entry_time)
+            assert same.exit_time == bar.time
+            assert same.exit_reason == ("stop_loss" if kind == "stop" else "take_profit")
+            assert same.exit_price == pytest.approx(gap_open)
+            assert same.exit_price != pytest.approx(level)
+            forced += 1
+    assert forced >= 8
+
+
+@pytest.mark.asyncio
+async def test_hold_setting_does_not_hide_genuinely_missing_history(isolated_db):
+    bars = market()
+    result = await BacktestService(FakeFeed(bars[:12] + bars[13:])).run(
+        request(hold_through_session_break=True), "gap-hold")
+    assert result.trades[0].exit_reason == "end_of_data"
+    assert result.trades[0].exit_time == bars[11].time
+    assert result.summary.gxt.diagnostics["of_which_cut_at_session_break"] == 0
+    assert result.summary.gxt.diagnostics["trades_truncated_by_data"] == 1

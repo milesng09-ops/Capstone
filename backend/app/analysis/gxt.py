@@ -155,6 +155,12 @@ def _psp(primary: Candle, reference: Candle) -> bool:
     return (primary.close - primary.open) * (reference.close - reference.open) < 0
 
 
+def _target_words(target_source, setup_words):
+    """What the trade aims at, in the evidence text: the previous day's
+    extreme when that target was used, otherwise the model's own."""
+    return "the previous day's extreme" if target_source == "previous_day" else setup_words
+
+
 def _context_steps(settings, target_source, key_level, killzone):
     steps = []
     if key_level is not None:
@@ -275,12 +281,13 @@ def find_c2_continuations(candles, references, *, interval, settings, tick_size,
                 f"In the new 4H candle, an entry-timeframe candle closed {'above' if long else 'below'} "
                 f"the open of the last {against} candle (CISD at {cisd_level:g}).",
                 'Research execution: enter at that close (the next open), stop beyond 1H C2, '
-                'target the prior 4H extreme; validate entry reward/risk.',
+                f"target {_target_words(target_source, 'the prior 4H extreme')}; validate entry reward/risk.",
             ]
         else:
             entry_steps = [
                 'The new 4H candle opens at the start of 1H C3; the swing is already confirmed before entry.',
-                'Research execution: next 4H open, stop beyond 1H C2, target the prior 4H extreme; validate entry reward/risk.',
+                'Research execution: next 4H open, stop beyond 1H C2, '
+                f"target {_target_words(target_source, 'the prior 4H extreme')}; validate entry reward/risk.",
             ]
         first_entry = min(entry_witnesses, key=lambda w: w.end_time, default=None)
         evidence = GxtEvidence(
@@ -544,11 +551,13 @@ def find_gxt_signals(
                     f"After C2 closed, an entry-timeframe candle closed {'above' if long else 'below'} "
                     f"the open of the last {against} candle (CISD at {cisd_level:g})."
                 )
-                execution = ("Enter at that close (the next open); stop beyond C2, target the opposite "
-                             "C1 extreme. Minimum reward/risk checked at entry.")
+                execution = ("Enter at that close (the next open); stop beyond C2, target "
+                             f"{_target_words(target_source, 'the opposite C1 extreme')}. "
+                             "Minimum reward/risk checked at entry.")
             else:
                 confirmation = "After C2 closed, a three-candle displacement gap confirmed on the entry timeframe."
-                execution = ("Enter the next open; stop beyond C2, target the opposite C1 extreme. "
+                execution = ("Enter the next open; stop beyond C2, target "
+                             f"{_target_words(target_source, 'the opposite C1 extreme')}. "
                              "Minimum reward/risk checked at entry.")
             first_entry = min(entry_witnesses, key=lambda w: w.end_time, default=None)
             evidence = GxtEvidence(

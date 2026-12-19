@@ -28,7 +28,7 @@ export function RunPicker({ className }: { className?: string }) {
     <label className={cn('items-center gap-1.5', className)}>
       <span className="label-caps">Run</span>
       <select
-        className="h-6 max-w-[10rem] rounded border border-input bg-[hsl(var(--panel-raised))] px-1.5 text-2xs outline-none focus:border-primary/60 xl:max-w-[18rem]"
+        className="h-8 max-w-[10rem] rounded border border-input bg-[hsl(var(--panel-raised))] px-1.5 text-base md:h-6 md:text-2xs outline-none focus:border-primary/60 xl:max-w-[18rem]"
         value={activeId ?? ''}
         onChange={(event) => setActiveBacktestId(event.target.value || null)}
       >

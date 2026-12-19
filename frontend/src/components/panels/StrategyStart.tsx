@@ -101,7 +101,7 @@ export function StrategyStart() {
             rows={3}
             placeholder={EXAMPLE}
             aria-label="Strategy description"
-            className="w-full resize-y rounded border border-border bg-[hsl(var(--panel-raised))] px-2 py-1.5 text-2xs leading-relaxed outline-none focus:border-primary/60"
+            className="w-full resize-y rounded border border-border bg-[hsl(var(--panel-raised))] px-2 py-1.5 text-base leading-relaxed outline-none focus:border-primary/60 md:text-2xs"
           />
           <div className="flex items-center gap-1.5">
             <Button size="sm" variant="secondary" onClick={readDescription} disabled={!text.trim()}>

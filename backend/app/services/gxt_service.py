@@ -284,8 +284,12 @@ async def _run_gxt_backtest(request: BacktestRequest, candle_service) -> Backtes
                 "Complete 4H candles use the exchange session grid (18:00 New York). Only closed candles can confirm a signal.",
                 ('Closed 1H C2 reversal → optional matched 1H sweep divergence → next 4H open inside 1H C3.' if continuation
                  else '4H C2 sweep/reclaim → optional synchronized sweep divergence → lower-timeframe displacement gap → next open.'),
-                ('Research execution choices: stop beyond 1H C2; target prior 4H extreme. These numerical execution rules are not a full transcription of Garrett’s method.' if continuation
-                 else 'Stop is beyond 4H C2; target is the opposite C1 extreme. A failed entry is skipped, never retargeted.'),
+                ('Research execution choices: stop beyond 1H C2; target '
+                 + ("the previous day's extreme" if request.gxt.target_mode == 'previous_day' else 'prior 4H extreme')
+                 + '. These numerical execution rules are not a full transcription of Garrett’s method.' if continuation
+                 else 'Stop is beyond 4H C2; target is '
+                 + ("the previous day's extreme" if request.gxt.target_mode == 'previous_day' else 'the opposite C1 extreme')
+                 + '. A failed entry is skipped, never retargeted.'),
                 "PSP and Strength Switch are not confirmed by this version; opposite candle bodies are recorded only as observations.",
                 f"At most the earliest {request.search.maximum_matches} confirmed signals are tested. No similarity ranking or selected-example exclusion applies.",
                 "No random-entry baseline or GXT recognition accuracy has been measured for this strategy.",

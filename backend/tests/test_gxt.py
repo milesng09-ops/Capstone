@@ -595,6 +595,17 @@ def test_previous_day_target_replaces_the_setup_extreme():
     assert run(market())[0][0].evidence.target_source == "setup"
 
 
+def test_evidence_text_names_the_target_that_was_used():
+    # BUG-Miles-02: the execution step said "opposite C1 extreme" also when the
+    # previous day's extreme was the target.
+    found, _ = run(with_history(market(), day_high=130), target_mode="previous_day")
+    text = " ".join(found[0].evidence.steps)
+    assert "target the previous day's extreme" in text
+    assert "opposite C1 extreme" not in text
+    default = " ".join(run(market())[0][0].evidence.steps)
+    assert "target the opposite C1 extreme" in default
+
+
 def test_psp_and_leading_lagging_are_recorded():
     # ES never takes C1's low and closes down while NQ's C2 closes up.
     found, _ = run(market())

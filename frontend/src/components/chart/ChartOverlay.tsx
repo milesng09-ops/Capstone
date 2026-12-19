@@ -736,7 +736,7 @@ export function ChartOverlay({
       evidenceLine(gxtEvidence.swept_candle_time ?? gxtEvidence.context_end, gxtEvidence.confirmed_at,
         gxtEvidence.swept_level, gxtEvidence.swept_level, `${tf} swept ${side}`, palette.text)
       evidenceLine(gxtEvidence.context_end, exit, gxtEvidence.target_price, gxtEvidence.target_price,
-        '4H target', palette.bull)
+        gxtEvidence.target_source === 'previous_day' ? 'Previous-day target' : '4H target', palette.bull)
     }
     if (gxtEvidence && gxtEvidence.gap_bottom != null && gxtEvidence.gap_top != null) {
       // The gap becomes actionable only at confirmation. Never draw it as

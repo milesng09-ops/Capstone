@@ -89,7 +89,7 @@ export function Field({
 }
 
 const CONTROL_CLASS =
-  'h-8 w-full rounded-md border border-input bg-[hsl(var(--panel-raised))] px-2 text-xs ' +
+  'h-8 w-full rounded-md border border-input bg-[hsl(var(--panel-raised))] px-2 text-base md:text-xs ' +
   'text-foreground outline-none transition-colors focus:border-primary/60 ' +
   'focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50'
 

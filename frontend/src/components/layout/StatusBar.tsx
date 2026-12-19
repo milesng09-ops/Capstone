@@ -90,7 +90,7 @@ function Clock({ className }: { className?: string }) {
       <select
         aria-label="Time zone"
         title={`Charts and timestamps are shown in ${timeZoneLabel(choice)} time (${zone})`}
-        className="cursor-pointer rounded bg-transparent px-1 py-0.5 text-2xs text-muted-foreground outline-none hover:bg-secondary hover:text-foreground"
+        className="cursor-pointer rounded bg-transparent px-1 py-0.5 text-base text-muted-foreground outline-none md:text-2xs hover:bg-secondary hover:text-foreground"
         value={choice}
         onChange={(event) => setTimeZone(event.target.value)}
       >
